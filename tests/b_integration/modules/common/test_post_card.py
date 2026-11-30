@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
 
@@ -14,6 +15,7 @@ import pytest
 from flask import render_template_string
 
 from app.enums import BWType, RoleEnum
+from app.flask.routing import url_for
 from app.lib.file_object_utils import create_file_object
 from app.models.auth import KYCProfile, Role, User
 from app.models.organisation import Organisation
@@ -444,7 +446,8 @@ class TestPostCardSelfPublicationByline:
         assert " chez " not in html
         assert "en tant que contact presse de" not in html
 
-    def test_delegated_cp_keeps_contact_presse_phrasing(self, db_session, app):
+    def _delegated_cp(self, db_session) -> Communique:
+        """A communiqué an agency member publishes for a client."""
         agency = Organisation(name="Fake-Les Propulseurs PR")
         client_org = Organisation(name="Fake-Davi Logistique")
         db_session.add_all([agency, client_org])
@@ -456,10 +459,14 @@ class TestPostCardSelfPublicationByline:
         db_session.add(user)
         db_session.flush()
 
-        cp = Communique(owner=user, publisher=client_org)  # delegated
+        cp = Communique(owner=user, publisher=client_org)
         cp.published_at = arrow.utcnow()
         db_session.add(cp)
         db_session.flush()
+        return cp
+
+    def test_delegated_cp_keeps_contact_presse_phrasing(self, db_session, app):
+        cp = self._delegated_cp(db_session)
 
         html = self._render(app, cp)
         assert (
@@ -467,6 +474,16 @@ class TestPostCardSelfPublicationByline:
             "presse de Fake-Davi Logistique." in html
         )
         assert "chez Fake-Les Propulseurs PR." not in html
+
+    def test_the_source_links_to_the_client_page(self, db_session, app):
+        """Bug 0415: the link was empty, so it reloaded the current page."""
+        cp = self._delegated_cp(db_session)
+
+        html = self._render(app, cp)
+
+        [href] = re.findall(r'<a href="([^"]*)"[^>]*>\s*<p[^>]*>\s*Source :', html)
+        with app.test_request_context():
+            assert href == url_for(cp.publisher)
 
 
 class TestPostCardArticleByline:
