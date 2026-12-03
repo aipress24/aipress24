@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import arrow
 import pytest
+from lxml import html
 from sqlalchemy import event
 
 from app.enums import BWRoleType, BWStatus, InvitationStatus, RoleEnum
@@ -429,6 +430,41 @@ class TestOpportunityResponse:
         assert test_contact.status == StatutAvis.ACCEPTE
         assert test_contact.rdv_notes_expert == "I can help with AI topics"
         assert test_contact.date_reponse is not None
+
+    def test_a_post_without_an_answer_returns_to_the_form(
+        self,
+        logged_in_client: FlaskClient,
+        test_contact: ContactAvisEnquete,
+        db_session: Session,
+    ):
+        """Bug #0420: it went back to the list, as if it had been saved."""
+        url = f"/wip/opportunities/{test_contact.id}"
+
+        response = logged_in_client.post(url, data={"action:confirm": ""})
+
+        assert response.status_code == 302
+        assert response.location.endswith(url)
+        with logged_in_client.session_transaction() as sess:
+            [(_category, message)] = sess["_flashes"]
+        assert "choisir une réponse" in message
+        db_session.refresh(test_contact)
+        assert test_contact.status == StatutAvis.EN_ATTENTE
+
+    def test_the_answer_form_is_sent_once_and_replaced_whole(
+        self,
+        logged_in_client: FlaskClient,
+        test_contact: ContactAvisEnquete,
+    ):
+        """Bug #0420: the radios nested a second form inside the first,
+        and the confirm button sent both a native and an htmx POST."""
+        response = logged_in_client.get(f"/wip/opportunities/{test_contact.id}")
+
+        page = html.fromstring(response.data)
+        [form] = page.xpath('//form[@id="avis-response-form"]')
+        assert form.get("hx-swap") == "outerHTML"
+        [confirm] = page.xpath('//button[@name="action:confirm"]')
+        assert confirm.get("form") == "avis-response-form"
+        assert confirm.get("hx-post") is None
 
     def test_accept_with_press_relation(
         self,

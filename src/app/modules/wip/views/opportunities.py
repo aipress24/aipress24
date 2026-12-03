@@ -647,103 +647,108 @@ def media_opportunity_post(id: int) -> str | Response:
         raise NotFound
 
     reponse = request.form.get("reponse1")
-    if reponse:
-        contact.date_reponse = datetime.now(UTC)
-        if reponse == "oui":
-            contact.status = StatutAvis.ACCEPTE
-            contact.rdv_notes_expert = request.form.get("contribution", "")
-        elif reponse == "oui_relation_presse":
-            contact.status = StatutAvis.ACCEPTE_RELATION_PRESSE
-            contact.rdv_notes_expert = request.form.get("contribution", "")
-            # Bug #0061-b: resolve the org's accepted BWPRi, not the
-            # expert's own profile field (gave the PDG's own email).
-            # Bug #0075/2: when the form rendered a dropdown of multiple
-            # press contacts (internal + external partners), trust the
-            # user's pick. Validate it against the current valid set so
-            # a tampered POST can't slip in an arbitrary address. Fall
-            # back to the first emitted email if the form didn't carry
-            # an explicit choice (single-option case).
-            svc = AvisEnqueteService()
-            valid_emails = svc.press_officer_emails(expert)
-            picked = request.form.get("email_relation_presse") or ""
-            contact.email_relation_presse = _select_press_officer_email(
-                picked, valid_emails
-            )
+    if not reponse:
+        flash("Merci de choisir une réponse avant d'envoyer.", "error")
+        return _redirect_opportunity_response(
+            url_for("wip.media_opportunity", id=contact.id)
+        )
 
-            # Bug #0071 / #0174 (Erick, 2026-05-26): also chain a new
-            # ContactAvisEnquete for the picked press officer so they
-            # actually receive the mail + in-app notification — the
-            # previous code only stored the email but never propagated.
-            if contact.email_relation_presse:
+    contact.date_reponse = datetime.now(UTC)
+    if reponse == "oui":
+        contact.status = StatutAvis.ACCEPTE
+        contact.rdv_notes_expert = request.form.get("contribution", "")
+    elif reponse == "oui_relation_presse":
+        contact.status = StatutAvis.ACCEPTE_RELATION_PRESSE
+        contact.rdv_notes_expert = request.form.get("contribution", "")
+        # Bug #0061-b: resolve the org's accepted BWPRi, not the
+        # expert's own profile field (gave the PDG's own email).
+        # Bug #0075/2: when the form rendered a dropdown of multiple
+        # press contacts (internal + external partners), trust the
+        # user's pick. Validate it against the current valid set so
+        # a tampered POST can't slip in an arbitrary address. Fall
+        # back to the first emitted email if the form didn't carry
+        # an explicit choice (single-option case).
+        svc = AvisEnqueteService()
+        valid_emails = svc.press_officer_emails(expert)
+        picked = request.form.get("email_relation_presse") or ""
+        contact.email_relation_presse = _select_press_officer_email(
+            picked, valid_emails
+        )
 
-                def _build_pr_opportunity_url(c: ContactAvisEnquete) -> str:
-                    domain = str(current_app.config.get("SERVER_NAME"))
-                    path = url_for("wip.media_opportunity", id=c.id)
-                    return _build_absolute_url(domain, path)
+        # Bug #0071 / #0174 (Erick, 2026-05-26): also chain a new
+        # ContactAvisEnquete for the picked press officer so they
+        # actually receive the mail + in-app notification — the
+        # previous code only stored the email but never propagated.
+        if contact.email_relation_presse:
 
-                try:
-                    svc.associate_press_officer(
-                        contact=contact,
-                        press_officer_email=contact.email_relation_presse,
-                        url_builder=_build_pr_opportunity_url,
-                    )
-                except ValueError as e:
-                    # Should not happen — `picked` was just validated
-                    # above against `valid_emails`. Log and continue
-                    # rather than blocking the response.
-                    warn(
-                        f"associate_press_officer failed for contact "
-                        f"{contact.id}, email={contact.email_relation_presse!r}: {e}"
-                    )
-        elif reponse == "non":
-            contact.status = StatutAvis.REFUSE
-            contact.rdv_notes_expert = request.form.get("refusal_reason", "")
-        elif reponse == "non-mais":
-            avis_service = AvisEnqueteService()
-            eligible_colleagues = avis_service.list_eligible_colleagues(contact)
-            if not eligible_colleagues:
-                flash(
-                    "Aucun autre membre de votre organisation ne peut être suggéré.",
-                    "error",
-                )
-                return _redirect_opportunity_response(url_for("wip.opportunities"))
-
-            try:
-                suggested_id = int(request.form.get("suggested_colleague_id", ""))
-            except ValueError:
-                flash(
-                    "Merci de sélectionner un collègue dans la liste.",
-                    "error",
-                )
-                return _redirect_opportunity_response(url_for("wip.opportunities"))
-
-            colleague_user = repo.session.get(User, suggested_id)
-            if colleague_user is None:
-                flash("Collègue introuvable.", "error")
-                return _redirect_opportunity_response(url_for("wip.opportunities"))
-
-            def _build_opportunity_url(contact: ContactAvisEnquete) -> str:
+            def _build_pr_opportunity_url(c: ContactAvisEnquete) -> str:
                 domain = str(current_app.config.get("SERVER_NAME"))
-                path = url_for("wip.media_opportunity", id=contact.id)
+                path = url_for("wip.media_opportunity", id=c.id)
                 return _build_absolute_url(domain, path)
 
-            avis_service = AvisEnqueteService()
             try:
-                avis_service.suggest_colleague(
+                svc.associate_press_officer(
                     contact=contact,
-                    colleague=colleague_user,
-                    url_builder=_build_opportunity_url,
+                    press_officer_email=contact.email_relation_presse,
+                    url_builder=_build_pr_opportunity_url,
                 )
             except ValueError as e:
-                flash(str(e), "error")
-                return _redirect_opportunity_response(url_for("wip.opportunities"))
+                # Should not happen — `picked` was just validated
+                # above against `valid_emails`. Log and continue
+                # rather than blocking the response.
+                warn(
+                    f"associate_press_officer failed for contact "
+                    f"{contact.id}, email={contact.email_relation_presse!r}: {e}"
+                )
+    elif reponse == "non":
+        contact.status = StatutAvis.REFUSE
+        contact.rdv_notes_expert = request.form.get("refusal_reason", "")
+    elif reponse == "non-mais":
+        avis_service = AvisEnqueteService()
+        eligible_colleagues = avis_service.list_eligible_colleagues(contact)
+        if not eligible_colleagues:
+            flash(
+                "Aucun autre membre de votre organisation ne peut être suggéré.",
+                "error",
+            )
+            return _redirect_opportunity_response(url_for("wip.opportunities"))
 
-            contact.status = StatutAvis.REFUSE_SUGGESTION
-            contact.rdv_notes_expert = f"Suggéré: {colleague_user.full_name}"
+        try:
+            suggested_id = int(request.form.get("suggested_colleague_id", ""))
+        except ValueError:
+            flash(
+                "Merci de sélectionner un collègue dans la liste.",
+                "error",
+            )
+            return _redirect_opportunity_response(url_for("wip.opportunities"))
 
-        repo.session.commit()
+        colleague_user = repo.session.get(User, suggested_id)
+        if colleague_user is None:
+            flash("Collègue introuvable.", "error")
+            return _redirect_opportunity_response(url_for("wip.opportunities"))
 
-        send_avis_enquete_acceptance_email(contact, reponse)
+        def _build_opportunity_url(contact: ContactAvisEnquete) -> str:
+            domain = str(current_app.config.get("SERVER_NAME"))
+            path = url_for("wip.media_opportunity", id=contact.id)
+            return _build_absolute_url(domain, path)
+
+        avis_service = AvisEnqueteService()
+        try:
+            avis_service.suggest_colleague(
+                contact=contact,
+                colleague=colleague_user,
+                url_builder=_build_opportunity_url,
+            )
+        except ValueError as e:
+            flash(str(e), "error")
+            return _redirect_opportunity_response(url_for("wip.opportunities"))
+
+        contact.status = StatutAvis.REFUSE_SUGGESTION
+        contact.rdv_notes_expert = f"Suggéré: {colleague_user.full_name}"
+
+    repo.session.commit()
+
+    send_avis_enquete_acceptance_email(contact, reponse)
 
     return _redirect_opportunity_response(url_for("wip.opportunities"))
 

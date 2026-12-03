@@ -59,10 +59,14 @@
             </div>
 
         {% else %}
+            {# The radios re-render this form (`hx-post` below): `outerHTML`
+               replaces it, where the default `innerHTML` nested a second
+               form inside it, which then owned every field (bug #0420). #}
             <form
                 id="avis-response-form"
                 action="{{ url_for('wip.media_opportunity_post', id=media_opp.id) }}" method="post"
                 hx-target="#avis-response-form"
+                hx-swap="outerHTML"
             >
 
                 <fieldset
@@ -255,12 +259,13 @@
                             >
                                 Important: votre adresse mail sera dans ce message.
                             </p>
+                            {# A plain submit of the form. With an `hx-post` too, the
+                               button sent the answer twice, and Safari could
+                               drop the htmx request that carried it (#0420). #}
                             <button
                                 type="submit"
                                 form="avis-response-form"
                                 data-modal-hide="accept-modal"
-                                hx-post="{{ url_for('wip.media_opportunity_post', id=media_opp.id) }}"
-                                hx-include="#avis-response-form"
                                 name="action:confirm"
                                 class="text-white bg-red-600 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 dark:focus:ring-red-800 font-medium rounded-lg text-sm inline-flex items-center px-5 py-2.5 text-center"
                             >
