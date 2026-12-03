@@ -98,6 +98,7 @@
                     <input
                         hx-post=""
                         hx-target="#main"
+                        hx-swap="outerHTML"
                         type="submit"
                         class="aui-button aui-button-primary font-semibold shadow-sm"
                         name="action:add"
@@ -132,13 +133,14 @@
 
     <div class="p-6">
         {% if selected_experts %}
-            <form id="send-ciblage-form">
+            <form id="send-ciblage-form" method="post">
                 {{ expert_table(selected_experts, checked=true, table_class="bg-white") }}
 
                 <div class="mt-6 flex flex-wrap items-center justify-between gap-4">
                     <input
                         hx-post=""
                         hx-target="#main"
+                        hx-swap="outerHTML"
                         type="submit"
                         name="action:update"
                         class="aui-button text-gray-700 bg-white border border-gray-300 hover:bg-gray-50"
@@ -182,12 +184,13 @@
                                 Important : votre adresse email sera communiquée dans ce message.
                             </p>
                             <div class="flex justify-center gap-3">
+                                {# A plain submit of the form. With an `hx-post` too,
+                                   the button, outside the form, sent two requests,
+                                   and Safari could drop the htmx one (as in #0420). #}
                                 <button
                                     type="submit"
                                     form="send-ciblage-form"
                                     data-modal-hide="send-ciblage-modal"
-                                    hx-post=""
-                                    hx-target="body"
                                     name="action:confirm"
                                     class="text-white bg-pink-600 hover:bg-pink-700 focus:ring-4 focus:outline-none focus:ring-pink-300 font-medium rounded-lg text-sm inline-flex items-center px-5 py-2.5 text-center shadow-xs"
                                 >

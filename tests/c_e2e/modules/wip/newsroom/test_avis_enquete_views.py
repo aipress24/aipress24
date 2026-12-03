@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import arrow
 import pytest
+from lxml import html
 
 from app.enums import RoleEnum
 from app.flask.routing import url_for
@@ -434,6 +435,55 @@ class TestJournalistAvisEnqueteViews:
         assert (expert_user.email in html) is email_allowed
         expert_url = url_for(expert_user)
         assert f'href="{expert_url}"' in html
+
+    def test_ciblage_confirmation_is_one_plain_post(
+        self,
+        logged_in_client: FlaskClient,
+        test_avis_enquete: AvisEnquete,
+        expert_user: User,
+    ):
+        """Like #0420: the confirm button, outside its form, carried an
+        `hx-post` too, so one click sent two requests. And the server
+        sends back the whole `#main`, which `innerHTML` nested in itself."""
+        url = url_for("AvisEnqueteWipView:ciblage", id=test_avis_enquete.id)
+
+        response = logged_in_client.post(
+            url, data={"action:add": "Valider", f"expert:{expert_user.id}": "on"}
+        )
+
+        page = html.fromstring(response.data)
+        [form] = page.xpath('//form[@id="send-ciblage-form"]')
+        assert form.get("method") == "post"
+        [confirm] = page.xpath('//button[@name="action:confirm"]')
+        assert confirm.get("form") == "send-ciblage-form"
+        assert confirm.get("hx-post") is None
+        targets = page.xpath('//*[@hx-target="#main"]')
+        assert targets
+        assert {t.get("hx-swap") for t in targets} == {"outerHTML"}
+
+    def test_ciblage_confirmation_sends_the_avis_and_redirects(
+        self,
+        logged_in_client: FlaskClient,
+        fresh_db,
+        test_avis_enquete: AvisEnquete,
+        expert_user: User,
+    ):
+        url = url_for("AvisEnqueteWipView:ciblage", id=test_avis_enquete.id)
+        logged_in_client.post(
+            url, data={"action:add": "Valider", f"expert:{expert_user.id}": "on"}
+        )
+
+        response = logged_in_client.post(
+            url,
+            data={f"expert:{expert_user.id}": "on", "action:confirm": ""},
+        )
+
+        assert response.status_code == 302
+        assert response.location.endswith(url_for("AvisEnqueteWipView:index"))
+        contacts = fresh_db.session.query(ContactAvisEnquete).filter_by(
+            avis_enquete_id=test_avis_enquete.id
+        )
+        assert [c.expert_id for c in contacts] == [expert_user.id]
 
     def test_view_responses(
         self,

@@ -49,7 +49,9 @@
        Ticket #0321: les blocs sont numérotés. Le numéro vient de
        `loop.index`, pas du titre, pour qu'il suive automatiquement
        l'ordre défini par `build_sections_from_selectors`. #}
-        <form id="search-form" hx-target="#main">
+    {# The server sends back the whole `#main`: `outerHTML` replaces it,
+       where `innerHTML` nested a second `#main` inside it. #}
+        <form id="search-form" hx-target="#main" hx-swap="outerHTML">
 
             {# ajout checkbox "include_journalists" 2026-09-07 #}
             <div class="mb-6">

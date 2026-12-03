@@ -371,9 +371,7 @@ class AvisEnqueteWipView(BaseWipView):
                         f"{len(removed_contacts)} contact(s) retiré(s) du ciblage.",
                         "info",
                     )
-                response = Response("")
-                response.headers["HX-Redirect"] = url_for("AvisEnqueteWipView:index")
-                return response
+                return redirect(url_for("AvisEnqueteWipView:index"))
             case "update":
                 filter_service.update_experts_from_request()
                 filter_service.save_state()
