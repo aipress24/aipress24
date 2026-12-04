@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import sys
+from functools import partial
 
 import fsspec
 from advanced_alchemy.base import UUIDAuditBase
@@ -21,6 +22,7 @@ from flask_security import Security, SQLAlchemySessionUserDatastore
 from flask_sqlalchemy import SQLAlchemy
 from flask_talisman import DEFAULT_CSP_POLICY, Talisman
 from flask_vite import Vite
+from flask_vite.tags import make_tag
 from loguru import logger
 from pagebar.flask import Pagebar
 from pytz import timezone
@@ -127,6 +129,10 @@ def register_extensions(app: Flask) -> None:
     # migrate = Migrate(app, db)
     migrate.init_app(app, db)
     vite.init_app(app)
+    # The built bundle (`vite/dist`) even in debug mode, for a debug server
+    # with no Vite dev server beside it: the e2e suite's.
+    if app.config.get("VITE_STATIC_ASSETS"):
+        app.template_global("vite_tags")(partial(make_tag, static=True))
     # rq.init_app(app)
     # wakaq.init_app(app)
     setup_security(app, db)

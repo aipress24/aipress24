@@ -91,7 +91,7 @@ def test_wip_event_create_then_delete(
     # Per-run unique title — runs with the same ontology values must
     # not collide with leftover rows from prior failed runs.
     title = f"{_TITLE_PREFIX}{int(time.time() * 1000) % 10**10}"
-    contenu = "<p>Contenu généré par e2e_playwright/wip/test_eventroom.py</p>"
+    contenu = "<p>Contenu généré par tests/d_playwright/wip/test_eventroom.py</p>"
 
     create = authed_post(
         f"{base_url}/wip/events/",

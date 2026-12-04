@@ -13,10 +13,14 @@ help:
 HOMEBREW_LIBS := DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib
 PYTEST := $(HOMEBREW_LIBS) pytest
 
-.PHONY: test test-postgres-docker test-with-sqla-warnings test-with-coverage test-with-typeguard test-cov-unit test-cov-all
+.PHONY: test test-sqlite test-docker test-all test-postgres-docker test-with-sqla-warnings test-with-coverage test-with-typeguard test-cov-unit test-cov-all
 
-## Run tests
-test: test-sqlite test-postgres-docker
+## Run the tests against SQLite (no Docker)
+test: test-sqlite
+
+## Run the SQLite tests, then the Docker ones
+test-all:
+	$(MAKE) test && $(MAKE) test-docker
 
 test-sqlite:
 	$(PYTEST) tests/a_unit
@@ -90,7 +94,33 @@ export E2E_PYTEST_ARGS
 export E2E_SERVER_LOG
 
 test-e2e:
-	$(HOMEBREW_LIBS) uv run python e2e_playwright/run_e2e.py
+	$(HOMEBREW_LIBS) uv run python tests/d_playwright/run_e2e.py
+
+## Run the e2e suite in Docker, against a copy of the dev database loaded
+## into a throwaway PostgreSQL: `mutates_db` tests write to the copy only.
+## Takes MOD and the E2E_* knobs above, except E2E_BASE_URL and E2E_PORT.
+##   make test-e2e-docker MOD=wip E2E_PYTEST_ARGS=-q
+## With no dev database (E2E_SOURCE_DB empty, as in CI), the copy is an
+## empty schema; with no CSV either, the tests that need an account skip.
+E2E_SOURCE_DB ?= $(subst +psycopg,,$(FLASK_SQLALCHEMY_DATABASE_URI))
+E2E_PROFILES_CSV ?= local-notes/00-ListeDesProfilsDeTests-7.2.csv
+E2E_CSV_INPUT = $(or $(wildcard $(E2E_PROFILES_CSV)),/dev/null)
+
+.PHONY: test-e2e test-e2e-docker
+test-e2e-docker:
+	set -o pipefail; \
+	$(DOCKER_TESTS) up -d --wait postgres \
+	&& $(if $(E2E_SOURCE_DB),pg_dump --no-owner --no-acl "$(E2E_SOURCE_DB)" \
+		| $(DOCKER_TESTS) exec -T postgres \
+			psql -q -v ON_ERROR_STOP=1 -U aipress24 aipress24 >/dev/null,true) \
+	&& $(DOCKER_TESTS) run --rm --build -T \
+		$(if $(E2E_SOURCE_DB),,-e E2E_FRESH_DB=1) e2e < $(E2E_CSV_INPUT); \
+	status=$$?; \
+	$(DOCKER_TESTS) down -v; exit $$status
+
+## Run every Docker-based suite (pytest on PostgreSQL, then Playwright),
+## from one image
+test-docker: test-postgres-docker test-e2e-docker
 
 
 #

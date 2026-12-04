@@ -48,13 +48,13 @@ Usage
     uv run scripts/run_e2e.py
 
     # A specific test file or single test.
-    uv run scripts/run_e2e.py e2e_playwright/cross_modules/
+    uv run scripts/run_e2e.py tests/d_playwright/cross_modules/
 
     uv run scripts/run_e2e.py \\
-        e2e_playwright/regressions/test_resolved_bugs.py::test_bug_0050_pr_card_renders_direct_pricing_link
+        tests/d_playwright/regressions/test_resolved_bugs.py::test_bug_0050_pr_card_renders_direct_pricing_link
 
     # Pass extra pytest args after `--`.
-    uv run scripts/run_e2e.py e2e_playwright/wire/ -- -k purchase --tb=long
+    uv run scripts/run_e2e.py tests/d_playwright/wire/ -- -k purchase --tb=long
 
     # Run on chromium instead.
     uv run scripts/run_e2e.py --browser=chromium
@@ -63,7 +63,7 @@ Usage
     uv run scripts/run_e2e.py --no-server
 
     # Stop on first failure (mirrors `pytest -x`).
-    uv run scripts/run_e2e.py -x e2e_playwright/admin/
+    uv run scripts/run_e2e.py -x tests/d_playwright/admin/
 
 The script splits args at the first ``--`` : everything before
 goes to ``run_e2e.py`` itself (test paths + a few flags below),
@@ -220,10 +220,10 @@ def _parse_args() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument(
         "tests",
         nargs="*",
-        default=["e2e_playwright/"],
+        default=["tests/d_playwright/"],
         help=(
             "Test paths or nodeids to run. Defaults to the entire "
-            "`e2e_playwright/` tree."
+            "`tests/d_playwright/` tree."
         ),
     )
     parser.add_argument(

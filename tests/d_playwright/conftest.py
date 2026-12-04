@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, Response, expect
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 CSV_PATH = ROOT / "local-notes" / "00-ListeDesProfilsDeTests-7.2.csv"
 CATEGORY_RE = re.compile(
     r"^(Journalistes|PR Agency|Academics|Transformers|Leaders & Experts)"
@@ -93,6 +93,9 @@ def _load_profiles_from_csv() -> list[dict]:
     (fixtures aren't usable from generation hooks)."""
     rows: list[dict] = []
     section = "?"
+    # CI has no CSV: the tests that need an account skip there.
+    if not CSV_PATH.exists():
+        return rows
     with CSV_PATH.open(encoding="utf-8") as f:
         for row in csv.reader(f):
             if not row:
@@ -186,7 +189,10 @@ def base_url(request) -> str:
 
 @pytest.fixture(scope="session")
 def profiles() -> list[dict]:
-    return _load_profiles_from_csv()
+    rows = _load_profiles_from_csv()
+    if not rows:
+        pytest.skip(f"no test accounts: {CSV_PATH.name} is missing or empty")
+    return rows
 
 
 #: Servi par le blueprint KYC. Le gabarit ne le lie pas : la feuille
@@ -837,7 +843,7 @@ def _block_db_writes_on_prod(request, base_url):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _profiles_loaded_on_target(base_url, profiles, browser):
+def _profiles_loaded_on_target(base_url, browser):
     """Skip the whole suite when the target DB doesn't know the test
     profiles.
 
@@ -856,8 +862,9 @@ def _profiles_loaded_on_target(base_url, profiles, browser):
     loop" (the plugin's greenlet loop is already running), which used to
     get swallowed as a bogus "Cannot reach" skip for the entire suite.
     """
-    if not profiles:
-        return
+    # Not the `profiles` fixture: without accounts it skips, and this
+    # autouse fixture would take every test down with it.
+    profiles = _load_profiles_from_csv()
     probe = next((p for p in profiles if p["email"] not in KNOWN_BROKEN), None)
     if probe is None:
         return
@@ -908,3 +915,23 @@ def context_args() -> dict:
         "ignore_https_errors": False,
         "extra_http_headers": {"X-Mail-Worker": _worker_id()},
     }
+
+
+# `tests/conftest.py` wraps every test in an in-process app and a rolled-back
+# database transaction. These tests drive a separate server instead, so its
+# autouse fixtures are replaced here by fixtures that do nothing.
+
+
+@pytest.fixture
+def db_session() -> None:
+    """The server under test has its own database."""
+
+
+@pytest.fixture
+def _restore_stripe_config() -> None:
+    """No in-process app config to restore."""
+
+
+@pytest.fixture
+def _mail_arguments_go_through_json() -> None:
+    """Mail goes out from the server under test."""

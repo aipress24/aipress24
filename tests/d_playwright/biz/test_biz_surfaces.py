@@ -318,7 +318,7 @@ def test_biz_offer_create_then_detail_renders(
         # Description must be ≥ 20 chars to pass validators.Length(min=20).
         "description": (
             f"Description de test e2e — {marker} — généré "
-            f"automatiquement par e2e_playwright/biz/."
+            f"automatiquement par tests/d_playwright/biz/."
         ),
         **_OFFER_REQUIRED_FIELDS.get(resource, {}),
         **offer_required_selects(resource),

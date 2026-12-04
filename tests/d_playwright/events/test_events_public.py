@@ -367,7 +367,7 @@ def test_events_post_comment_creates_comment(
     marker = f"e2e-comment-{int(time.time() * 1000)}"
     comment = (
         f"Test commentaire {marker} — généré automatiquement "
-        "par e2e_playwright/events/test_events_public.py"
+        "par tests/d_playwright/events/test_events_public.py"
     )
     resp = authed_post(
         f"{base_url}/events/{event_id}",

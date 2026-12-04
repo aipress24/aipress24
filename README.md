@@ -261,7 +261,9 @@ pytest --cov=aipress24
 
 The `Makefile` provides shortcuts for common testing tasks:
 
-- `make test`: Run all tests.
+- `make test`: Run tests with SQLite.
+- `make test-docker`: Run the PostgreSQL and Playwright suites in Docker.
+- `make test-all`: Run both.
 - `make test-randomly`: Run tests in random order.
 - `make test-with-coverage`: Run tests with coverage report.
 - `make test-with-typeguard`: Run tests with typeguard enabled.

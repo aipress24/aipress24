@@ -26,6 +26,7 @@ scripts/hop3-config.local.sh
 migrations/.coverage
 icons/git
 src/instance
+tests/d_playwright/server.log
 **/.DS_Store
 **/*.sqlite*
 **/.env*

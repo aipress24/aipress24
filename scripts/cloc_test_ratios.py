@@ -45,7 +45,7 @@ SRC_ROOT = ROOT / "src" / "app"
 #
 # Naming caveat : `tests/c_e2e/` is named « e2e » but actually holds
 # HTTP-stack tests using the Flask test client — no browser, no
-# network, no flake. The real browser tier lives in `e2e_playwright/`
+# network, no flake. The real browser tier lives in `tests/d_playwright/`
 # (separate root). For clarity in the output we surface them as two
 # distinct columns and call out the difference in the summary.
 TEST_TIERS: tuple[str, ...] = (
@@ -58,7 +58,7 @@ TIER_ROOTS = {
     "a_unit": ROOT / "tests" / "a_unit",
     "b_integration": ROOT / "tests" / "b_integration",
     "c_e2e": ROOT / "tests" / "c_e2e",
-    "e2e_playwright": ROOT / "e2e_playwright",
+    "e2e_playwright": ROOT / "tests" / "d_playwright",
 }
 
 # Packages we don't expect to test, by policy. Keep this short — every
@@ -191,7 +191,7 @@ def test_paths_for(rel_name: str) -> dict[str, Path]:
 
     `tests/{a_unit,b_integration,c_e2e}/` mirror `src/app/` directly,
     so `modules/biz` → `tests/<tier>/modules/biz`. The Playwright
-    tier flatters the layout : `e2e_playwright/biz/` (no `modules/`
+    tier flatters the layout : `tests/d_playwright/biz/` (no `modules/`
     prefix). We translate accordingly.
     """
     out: dict[str, Path] = {}

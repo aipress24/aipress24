@@ -197,7 +197,7 @@ def test_bug_0061_avis_enquete_non_mais_wording(
     from pathlib import Path
 
     template = (
-        Path(__file__).resolve().parent.parent.parent
+        Path(__file__).resolve().parents[3]
         / "src/app/modules/wip/templates/wip/pages/media_opportunity.j2"
     )
     assert template.exists(), f"media_opportunity.j2 not at expected path : {template}"
@@ -238,7 +238,7 @@ def test_bug_0068_avis_enquete_mail_wording() -> None:
     from pathlib import Path
 
     template = (
-        Path(__file__).resolve().parent.parent.parent
+        Path(__file__).resolve().parents[3]
         / "src/app/services/emails/mail_templates"
         / "avis_enquete_notification.j2"
     )
@@ -360,7 +360,7 @@ def test_bug_0071_no_dead_end_colleague_fallback() -> None:
     from pathlib import Path
 
     template = (
-        Path(__file__).resolve().parent.parent.parent
+        Path(__file__).resolve().parents[3]
         / "src/app/modules/wip/templates/wip/pages"
         / "media_opportunity.j2"
     )
@@ -408,7 +408,7 @@ def test_bug_0075_part2_press_officer_emails_includes_external() -> None:
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent.parent / "src/app"
+    src = Path(__file__).resolve().parents[3] / "src/app"
     service = src / "modules/wip/services/newsroom/avis_enquete_service.py"
     assert service.exists()
     service_content = service.read_text()
@@ -443,7 +443,7 @@ def test_bug_0075_non_mais_radio_always_clickable() -> None:
     from pathlib import Path
 
     template = (
-        Path(__file__).resolve().parent.parent.parent
+        Path(__file__).resolve().parents[3]
         / "src/app/modules/wip/templates/wip/pages"
         / "media_opportunity.j2"
     )

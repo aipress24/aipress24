@@ -8,3 +8,7 @@ services:
     network_mode: host
     environment:
       PYTEST_ADDOPTS: --db-url=postgresql+psycopg://aipress24:aipress24@127.0.0.1/aipress24_test
+  e2e:
+    network_mode: host
+    environment:
+      FLASK_SQLALCHEMY_DATABASE_URI: postgresql+psycopg://aipress24:aipress24@127.0.0.1/aipress24

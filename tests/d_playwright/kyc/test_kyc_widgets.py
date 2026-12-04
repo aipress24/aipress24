@@ -25,7 +25,7 @@ run that found no widget would be worse than no test at all
 
 Run against a dev server::
 
-    pytest e2e_playwright/kyc/test_kyc_widgets.py \
+    pytest tests/d_playwright/kyc/test_kyc_widgets.py \
         --browser chromium --base-url=http://127.0.0.1:5000
 """
 
@@ -232,7 +232,7 @@ KNOWN_EMPTY_FIELDS: set[str] = set()
 
 @pytest.mark.parametrize("profile_id", SAMPLED_PROFILES)
 def test_every_rich_select_is_populated(
-    page: Page, base_url: str, profile_id: str
+    page: Page, base_url: str, profile_id: str, profiles: list[dict]
 ) -> None:
     """No questionnaire ships a rich select with an empty option list.
 
@@ -240,6 +240,11 @@ def test_every_rich_select_is_populated(
     that resolves to nothing, on a profile nobody thought to check.
     tom-select moves the options into its own state, so the count comes
     from the instance and not from the `<select>`.
+
+    Some lists come from data the repository does not hold (the
+    countries, and the PR agency types and skills, missing from
+    `bootstrap_data/Ontologies.ods`): `profiles` skips the test on the
+    empty database of CI and keeps it on a seeded one.
     """
     _goto_wizard(page, base_url, profile_id)
 

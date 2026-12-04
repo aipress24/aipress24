@@ -386,7 +386,7 @@ def test_bug_0132_sujet_workflow_completeness() -> None:
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent.parent / "src/app/modules/wip"
+    src = Path(__file__).resolve().parents[3] / "src/app/modules/wip"
 
     # part 2 : the cbv renders an author mini-card via the shared
     # `poster_card` macro (refactor from inline `url_for(owner)` HTML

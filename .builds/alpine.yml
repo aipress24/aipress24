@@ -2,8 +2,9 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-# The test suite against PostgreSQL, database and tests both in Docker
-# (tests/docker/). Lint and the SQLite tests run in the Ubuntu builds.
+# The Docker-based suites (tests/docker/): pytest against PostgreSQL, then
+# Playwright against an empty database. Lint and the SQLite tests run in
+# the Ubuntu builds.
 
 # Latest stable release
 image: alpine/latest
@@ -19,6 +20,6 @@ tasks:
       sudo addgroup build docker
       sudo service docker start
 
-  - test-postgres-docker: |
+  - test-docker: |
       cd aipress24
-      make test-postgres-docker DOCKER_TESTS_EXTRA="-f tests/docker/compose.host-network.yaml"
+      make test-docker DOCKER_TESTS_EXTRA="-f tests/docker/compose.host-network.yaml"

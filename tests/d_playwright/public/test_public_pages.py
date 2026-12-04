@@ -6,14 +6,13 @@
 
 Le module ``public`` est l'on-ramp avant authentification : home
 landing, pages corporate (CGU, CGV, mentions légales, à-propos,
-offre-*), pricing, system health endpoints. Une régression sur
+offre-*), system health endpoints. Une régression sur
 ces surfaces casse le link-share marketing et la home anonyme.
 
 Routes couvertes :
 
 - ``GET /`` (anonymous) → redirect to ``/auth/login``.
 - ``GET /`` (authenticated) → redirect to ``/wire/wire``.
-- ``GET /pricing/`` — pricing landing.
 - ``GET /page/<slug>`` — corporate pages : ``a-propos``, ``cgu``,
   ``confidentialite``, ``contact``, ``offre-{communicants,
   entreprises,experts,journalistes}``, ``CGV-BusinessWall``.
@@ -68,17 +67,6 @@ def test_home_authenticated_redirects_to_wire(
     assert "/wire/" in page.url, (
         f"/ logged-in : expected /wire/* redirect, got {page.url}"
     )
-    assert "/auth/login" not in page.url
-
-
-def test_pricing_renders_anonymously(page: Page, base_url: str) -> None:
-    """``/pricing/`` is anonymous-friendly (marketing landing)."""
-    _ensure_anon(page, base_url)
-    resp = page.goto(f"{base_url}/pricing/", wait_until="domcontentloaded")
-    assert resp is not None and resp.status < 400, (
-        f"/pricing/ : status={resp.status if resp else '?'}"
-    )
-    # Don't bounce to login.
     assert "/auth/login" not in page.url
 
 

@@ -271,6 +271,12 @@ filterwarnings = [
     'ignore:.*Unmanaged.*:sqlalchemy.exc.SAWarning',
 ]
 testpaths = ["tests", "src"]
+# The Playwright suite needs a running server and a browser: it runs only
+# when named (`make test-e2e`). The rest are pytest's defaults.
+norecursedirs = [
+    "d_playwright",
+    "*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}",
+]
 
 # -----------------------------------------------------------------------------
 
@@ -377,6 +383,7 @@ extra-paths = ["sdk/python"]
 [tool.ty.src]
 exclude = [
     "tests-e2e/**/*.py",
+    "tests/d_playwright/**/*.py",
     "scripts/**/*.py",
     "icons/**/*.py",
     "*.py",
@@ -408,6 +415,7 @@ project-includes = ["src", "tests"]
 search-path = [".", "sdk/python"]
 project-excludes = [
     ".nox",
+    "tests/d_playwright",
     "sandbox",
     "doc",
     "scripts",
@@ -551,6 +559,6 @@ label = "http-e2e"
 
 # [[tool.tepyd.tiers]]
 # name = "e2e_playwright"
-# root = "e2e_playwright"
+# root = "tests/d_playwright"
 # label = "browser"
 # strip_prefix = "modules/"

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
     from playwright.sync_api import Page, Request, Route
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 EXPERTS = (
     "erick+MarinellaDavi@agencetca.info",
     "erick+MeschthildHildeburg@agencetca.info",

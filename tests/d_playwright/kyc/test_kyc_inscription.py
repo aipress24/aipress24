@@ -30,7 +30,7 @@ tests create nothing — that is what they assert.
 
 Run them against a dev server::
 
-    pytest e2e_playwright/kyc/test_kyc_inscription.py \
+    pytest tests/d_playwright/kyc/test_kyc_inscription.py \
         --browser chromium --base-url=http://127.0.0.1:5001 -m ""
 """
 

@@ -16,7 +16,7 @@ make test-e2e E2E_PYTEST_ARGS=-q   # dots, not one line per test
 `run_e2e.py` boots a server on **8899** (so a `make run` dev server stays free
 on 5000), waits for it, runs pytest, then stops the server and exits with
 pytest's status — a failed suite fails `make`. The server's own output goes to
-`e2e_playwright/server.log`, **not** to the terminal, so what you see is pytest
+`tests/d_playwright/server.log`, **not** to the terminal, so what you see is pytest
 and nothing else. It runs with `FLASK_ACCEPT_ANY_PASSWORD`, so the suite signs
 in against any database — including a restored production dump whose hashes
 don't match the CSV.
@@ -38,7 +38,9 @@ make test-e2e E2E_BASE_URL=http://127.0.0.1:5000
 make test-e2e E2E_BASE_URL=https://aipress24.com E2E_MARKERS='not slow'
 ```
 
-`make test-e2e` is the only e2e rule; `test-e2e-local`, `-prod`, `-attached`
+`make test-e2e-docker` runs the same suite in containers, against a copy of the dev database: see `tests/docker/README.md`.
+
+`make test-e2e` is the only other e2e rule; `test-e2e-local`, `-prod`, `-attached`
 and `-parallel` are gone. Their behaviour lives in the knobs above, and
 `E2E_PYTEST_ARGS` covers the rest — `E2E_PYTEST_ARGS='-n 4 --dist=loadfile'`
 for the parallel pass, for instance.
@@ -48,7 +50,7 @@ for the parallel pass, for instance.
 Tests are grouped by application module so a session can target one layer at a time. Fixtures live in the root `conftest.py` and are inherited by every subdir.
 
 ```
-e2e_playwright/
+tests/d_playwright/
 ├── conftest.py            # shared fixtures (login, profile, mail_outbox, …)
 ├── admin/      test_admin_coverage.py
 ├── bw/         test_bw_coverage.py + test_bw_lifecycle.py + test_bw_wizard.py
@@ -97,7 +99,7 @@ New module dirs (`swork/`, `biz/`, `events/`, `stripe/`, `notifications/`, `pref
 Run a single file manually :
 
 ```bash
-pytest -v e2e_playwright/common/test_authorization_matrix.py
+pytest -v tests/d_playwright/common/test_authorization_matrix.py
 ```
 
 The target defaults to `http://127.0.0.1:5000`, the `make run` dev server, so
@@ -105,13 +107,19 @@ nothing else is needed against it. `E2E_BASE_URL` changes the default and
 `--base-url` overrides both:
 
 ```bash
-E2E_BASE_URL=http://127.0.0.1:8899 pytest -v e2e_playwright/kyc/
-pytest -v --base-url=https://aipress24.com e2e_playwright/public/
+E2E_BASE_URL=http://127.0.0.1:8899 pytest -v tests/d_playwright/kyc/
+pytest -v --base-url=https://aipress24.com tests/d_playwright/public/
 ```
 
 That server must accept the CSV passwords; `run_e2e.py` gets this by setting
 `FLASK_ACCEPT_ANY_PASSWORD`, and a hand-started server needs
 `FLASK_UNSECURE=1 FLASK_ACCEPT_ANY_PASSWORD=1` to match.
+
+`run_e2e.py` also sets `FLASK_VITE_STATIC_ASSETS`, so its debug server serves
+the built bundle (`vite/dist`), as production does. A debug server without it
+loads its scripts from the Vite dev server on port 3000, which the suite
+blocks: htmx, Alpine and tom-select then never run. Rebuild the bundle
+(`make build`) after changing the front end.
 
 ## Test profiles
 

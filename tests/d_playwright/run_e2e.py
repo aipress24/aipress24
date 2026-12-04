@@ -41,7 +41,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_MARKERS = "not slow and not mutates_db"
 DEFAULT_PORT = 8899
@@ -60,7 +60,15 @@ SHUTDOWN_GRACE = 5
 #: the first one fails. FLASK_UNSECURE is required alongside it — the
 #: flag on its own stops the app from starting rather than being ignored
 #: — and it also opens the `/backdoor/` routes some tests use.
-SERVER_ENV = {"FLASK_UNSECURE": "true", "FLASK_ACCEPT_ANY_PASSWORD": "true"}
+#:
+#: FLASK_VITE_STATIC_ASSETS serves the built bundle, as production does:
+#: in debug mode the pages would load their scripts (htmx, Alpine,
+#: tom-select) from a Vite dev server that is not running.
+SERVER_ENV = {
+    "FLASK_UNSECURE": "true",
+    "FLASK_ACCEPT_ANY_PASSWORD": "true",
+    "FLASK_VITE_STATIC_ASSETS": "true",
+}
 
 #: `SERVER_NAME` is pinned to `127.0.0.1:5000` in the settings, and Flask
 #: builds every absolute URL from it — so on any other port a redirect
@@ -101,7 +109,8 @@ def main() -> int:
     port = int(os.environ.get("E2E_PORT") or DEFAULT_PORT)
     base_url = f"http://127.0.0.1:{port}"
     log_path = Path(
-        os.environ.get("E2E_SERVER_LOG") or ROOT / "e2e_playwright" / "server.log"
+        os.environ.get("E2E_SERVER_LOG")
+        or ROOT / "tests" / "d_playwright" / "server.log"
     )
 
     if is_listening(port):
@@ -247,7 +256,7 @@ def markers() -> str:
 
 def run_pytest(base_url: str, browser: str) -> int:
     """Run the suite in the foreground, so its output is the only output."""
-    target = "e2e_playwright"
+    target = "tests/d_playwright"
     if module := os.environ.get("MOD"):
         target = f"{target}/{module}"
 

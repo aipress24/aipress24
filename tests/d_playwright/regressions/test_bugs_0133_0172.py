@@ -103,7 +103,7 @@ def test_bug_0142_step4_modal_harmonised() -> None:
     from pathlib import Path
 
     template = (
-        Path(__file__).resolve().parent.parent.parent
+        Path(__file__).resolve().parents[3]
         / "src/app/modules/bw/bw_activation/templates/bw_activation"
         / "B03_manage_organisation_members.html"
     )
@@ -145,7 +145,7 @@ def test_bug_0154_step_nav_extended_to_articles_communiques_events() -> None:
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent.parent / "src/app/modules/wip"
+    src = Path(__file__).resolve().parents[3] / "src/app/modules/wip"
 
     # The shared macro must exist.
     macro = src / "templates/wip/_step_nav_simple.j2"
@@ -202,7 +202,7 @@ def test_bug_0166_manageable_bws_include_partnership_client() -> None:
     from pathlib import Path
 
     src = (
-        Path(__file__).resolve().parent.parent.parent
+        Path(__file__).resolve().parents[3]
         / "src/app/modules/bw/bw_activation/user_utils.py"
     )
     content = src.read_text()
@@ -234,7 +234,7 @@ def test_bug_0169_revoke_partnership_notifies_partner() -> None:
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent.parent / "src/app"
+    src = Path(__file__).resolve().parents[3] / "src/app"
     invitation_module = src / "modules/bw/bw_activation/bw_invitation.py"
     assert invitation_module.exists()
     content = invitation_module.read_text()
@@ -266,7 +266,7 @@ def test_bug_0169_part3_revoked_partnership_row_in_preferences() -> None:
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent.parent / "src/app"
+    src = Path(__file__).resolve().parents[3] / "src/app"
     view = src / "modules/preferences/views/invitations.py"
     assert view.exists()
     view_content = view.read_text()
@@ -291,7 +291,7 @@ def test_bug_0170_rdv_details_omits_proposed_slots() -> None:
     from pathlib import Path
 
     template = (
-        Path(__file__).resolve().parent.parent.parent
+        Path(__file__).resolve().parents[3]
         / "src/app/modules/wip/templates/wip/avis_enquete"
         / "rdv_details.j2"
     )
@@ -326,7 +326,7 @@ def test_bug_0172_event_publish_requires_dates() -> None:
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent.parent / "src/app/modules/wip"
+    src = Path(__file__).resolve().parents[3] / "src/app/modules/wip"
     event_model = src / "models/eventroom/event.py"
     assert event_model.exists()
     content = event_model.read_text()

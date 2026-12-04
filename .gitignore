@@ -74,7 +74,7 @@ OLD/
 docs
 
 # e2e harness: server output, kept out of the terminal
-e2e_playwright/server.log
+tests/d_playwright/server.log
 
 # Raw output of the Strix security audit (2026-09-16). Not tracked for
 # two reasons: it quotes the credentials it found verbatim — gitleaks

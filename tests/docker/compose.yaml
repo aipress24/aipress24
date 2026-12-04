@@ -1,5 +1,12 @@
-# Run the test suite against PostgreSQL, all in containers.
+# Run the test suites against PostgreSQL, all in containers.
 # See README.md.
+
+# One image for both suites.
+x-tests-image: &tests-image
+  build:
+    context: ../..
+    dockerfile: tests/docker/Dockerfile
+  image: aipress24-tests
 
 services:
   # The data lives in an anonymous volume that `down -v` removes. It peaks
@@ -17,13 +24,33 @@ services:
       retries: 30
 
   tests-postgres:
-    build:
-      context: ../..
-      dockerfile: tests/docker/Dockerfile
-    image: aipress24-tests
+    <<: *tests-image
     environment:
       # The test session creates and drops this database itself.
       PYTEST_ADDOPTS: --db-url=postgresql+psycopg://aipress24:aipress24@postgres/aipress24_test
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # `make test-e2e-docker` loads a dump of the dev database into `postgres`
+  # first, when there is one: the suite signs in with accounts it does not
+  # create.
+  e2e:
+    <<: *tests-image
+    command: tests/docker/e2e.sh
+    environment:
+      FLASK_SQLALCHEMY_DATABASE_URI: postgresql+psycopg://aipress24:aipress24@postgres/aipress24
+      # The image is already synced; `uv run` has nothing to install.
+      UV_NO_SYNC: "1"
+      # Some migrations hash with it; the suite signs in with any password.
+      FLASK_SECURITY_PASSWORD_SALT: e2e-docker
+      # The knobs of `run_e2e.py`, passed through from `make`.
+      MOD:
+      E2E_ALL:
+      E2E_BROWSER:
+      E2E_MARKERS:
+      E2E_PYTEST_ARGS:
+      E2E_FRESH_DB:
     depends_on:
       postgres:
         condition: service_healthy

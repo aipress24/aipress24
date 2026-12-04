@@ -214,7 +214,7 @@ def test_event_detail_shows_accreditation_button_for_journalist(
     red when #0319 stopped offering the button to the organiser — a
     fixture defect, not a rule one. The converse, "the organiser does
     not see it", is covered by
-    `e2e_playwright/regressions/test_bugs_0319_0325.py`.
+    `tests/d_playwright/regressions/test_bugs_0319_0325.py`.
     """
     user = _make_user(db_session)
     organiser = _make_user(db_session, email="events-organiser@example.com")

@@ -36,9 +36,13 @@ def test_system_version_slash(page: Page, base_url: str) -> None:
     assert "20" in body, f"expected a version string, got {body!r}"
 
 
-def test_system_boot_returns_already_done(page: Page, base_url: str) -> None:
+def test_system_boot_returns_already_done(
+    page: Page, base_url: str, profiles: list[dict]
+) -> None:
     """``/system/boot`` returns « Already done » when the zip
-    codes table is populated (it always is in e2e seeds)."""
+    codes table is populated, as in any seeded database: `profiles`
+    skips the test on an empty one, where the view would run the
+    bootstrap itself."""
     resp = page.goto(f"{base_url}/system/boot", wait_until="domcontentloaded")
     assert resp is not None and resp.status == 200
     body = page.content()
