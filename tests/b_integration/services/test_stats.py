@@ -4,13 +4,20 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import TYPE_CHECKING
 
 import arrow
 
+from app.constants import LOCAL_TZ
 from app.models.auth import User
 from app.models.content import BaseContent
-from app.services.stats._compute import DURATIONS, update_stats
+from app.services.stats._compute import (
+    DURATIONS,
+    _calendar_week,
+    recalc_stats,
+    update_stats,
+)
 from app.services.stats._metrics import (
     ActiveOrganisations,
     ActiveUsers,
@@ -277,6 +284,14 @@ class TestUpdateStats:
         records = db.session.query(StatsRecord).all()
         assert len(records) > 0
 
+    def test_a_second_run_updates_the_records(self, db: SQLAlchemy) -> None:
+        update_stats(date="2024-01-17")
+        first = db.session.query(StatsRecord).count()
+
+        update_stats(date="2024-01-17")
+
+        assert db.session.query(StatsRecord).count() == first
+
     def test_update_stats_creates_records_for_all_durations(
         self, db: SQLAlchemy
     ) -> None:
@@ -315,8 +330,62 @@ class TestDurationsConstant:
         assert "week" in duration_names
         assert "month" in duration_names
 
-    def test_durations_has_valid_shifts(self) -> None:
-        """Test that each duration has a valid shift dict."""
-        for _name, shift in DURATIONS:
-            assert isinstance(shift, dict)
-            assert len(shift) == 1  # Each should have one key
+    def test_each_window_ends_after_it_starts(self) -> None:
+        now = arrow.get("2024-01-17T02:00:00", tzinfo=LOCAL_TZ)
+        for _name, window in DURATIONS:
+            start, end = window(now)
+            assert start < end
+
+
+class TestCalendarWeek:
+    """A week runs from Monday to Sunday, local time, keyed by its Monday."""
+
+    def test_a_midweek_run_updates_the_week_in_progress(self) -> None:
+        start, end = _calendar_week(arrow.get("2024-01-17T02:00:00", tzinfo=LOCAL_TZ))
+
+        assert start == arrow.get("2024-01-15T00:00:00", tzinfo=LOCAL_TZ)
+        assert end.date().isoformat() == "2024-01-21"
+        assert end.format("HH:mm") == "23:59"
+
+    def test_the_monday_run_closes_the_week_before(self) -> None:
+        start, _end = _calendar_week(arrow.get("2024-01-22T02:00:00", tzinfo=LOCAL_TZ))
+
+        assert start.date().isoformat() == "2024-01-15"
+
+    def test_the_week_counts_monday_to_sunday(self, db: SQLAlchemy) -> None:
+        user = User(email="test@example.com")
+        db.session.add(user)
+        days = ["2024-01-14T12:00", "2024-01-15T00:30", "2024-01-21T23:00"]
+        db.session.add_all(
+            BaseContent(
+                owner=user,
+                created_at=arrow.get(day, tzinfo=LOCAL_TZ).datetime,
+            )
+            for day in days
+        )
+        db.session.flush()
+
+        update_stats(date=arrow.get("2024-01-22T02:00:00", tzinfo=LOCAL_TZ))
+
+        record = db.session.get(
+            StatsRecord, (date(2024, 1, 15), "week", "count_contents")
+        )
+        assert record is not None
+        assert record.value == 2
+
+    def test_recalc_leaves_each_week_with_its_full_count(self, db: SQLAlchemy) -> None:
+        last_monday = arrow.now(LOCAL_TZ).floor("week").shift(weeks=-1)
+        user = User(email="test@example.com")
+        db.session.add(user)
+        db.session.add(
+            BaseContent(owner=user, created_at=last_monday.shift(days=3).datetime)
+        )
+        db.session.flush()
+
+        recalc_stats()
+
+        record = db.session.get(
+            StatsRecord, (last_monday.date(), "week", "count_contents")
+        )
+        assert record is not None
+        assert record.value == 1

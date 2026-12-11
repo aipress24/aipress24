@@ -11,6 +11,7 @@ import time
 from loguru import logger
 
 from app.dramatiq.scheduler import crontab
+from app.flask.extensions import db
 from app.services.stats import update_stats
 
 
@@ -20,5 +21,6 @@ def compute_stats() -> None:
     logger.info("cron: stats update starting")
     started = time.monotonic()
     update_stats()
+    db.session.commit()
     elapsed = time.monotonic() - started
     logger.info("cron: stats update done in {:.2f}s", elapsed)

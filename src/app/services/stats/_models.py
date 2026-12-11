@@ -9,10 +9,11 @@ import datetime as dt
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
-from app.models.mixins import IdMixin
 
 
-class StatsRecord(IdMixin, Base):
+class StatsRecord(Base):
+    """The value of a metric over one window, dated by the window's start."""
+
     __tablename__ = "sta_record"
 
     date: Mapped[dt.date] = mapped_column(primary_key=True)

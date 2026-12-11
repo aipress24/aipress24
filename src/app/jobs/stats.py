@@ -5,11 +5,11 @@
 
 from __future__ import annotations
 
-import arrow
 from flask_super.registry import register
 
+from app.flask.extensions import db
 from app.flask.lib.jobs import Job
-from app.services.stats import update_stats
+from app.services.stats import recalc_stats, update_stats
 
 
 @register
@@ -27,10 +27,7 @@ class StatsJob(Job):
                   stats for the past 365 days.
         """
         if args and args[0] == "recalc":
-            now = arrow.now()
-            for i in range(365):
-                date = now.shift(days=-i)
-                update_stats(date)
-
+            recalc_stats()
         else:
             update_stats()
+        db.session.commit()

@@ -4,6 +4,6 @@
 
 from __future__ import annotations
 
-from ._compute import update_stats
+from ._compute import recalc_stats, update_stats
 
-__all__ = ["update_stats"]
+__all__ = ["recalc_stats", "update_stats"]
