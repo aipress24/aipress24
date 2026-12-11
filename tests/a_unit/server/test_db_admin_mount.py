@@ -7,7 +7,7 @@
 `adminapp.admin.create_admin` builds `Admin(app, engine, base_url="/db")`
 with no `authentication_backend`, and sqladmin reads a missing backend as
 "already authenticated". Mounted unconditionally — which it was, in the
-process the Procfile starts — that served full read/write on users, KYC
+process `python -m server` starts — that served full read/write on users, KYC
 profiles and editorial content to anonymous visitors.
 """
 

@@ -166,13 +166,6 @@ run:
 	honcho -f Procfile-dev start
 
 
-## Run the production stack locally (granian + worker + scheduler)
-run-prod:
-	flask db upgrade
-	honcho -f Procfile start web worker scheduler
-
-
-
 ## Run server under gunicorn
 run-gunicorn:
 	gunicorn -b 127.0.0.1:5000 -w1 'app.flask.main:create_app()'

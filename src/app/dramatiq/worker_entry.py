@@ -10,8 +10,8 @@ Use as::
 
     dramatiq app.dramatiq.worker_entry --processes 1 --threads 4
 
-The Procfile and the ``flask queue worker`` convenience wrapper both
-target this module.
+``flask queue worker``, which hop3.toml and Procfile-dev run, targets
+this module.
 """
 
 from __future__ import annotations

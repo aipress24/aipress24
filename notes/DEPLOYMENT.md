@@ -40,7 +40,7 @@ You will need to set the following environment variables:
 
 Create a project on Heroku and deploy the application using the Heroku CLI.
 
-The `Procfile` is already configured to run the application.
+Heroku needs a `Procfile`: write one from the processes of `[run]` and `[run.workers]` in `hop3.toml`.
 
 You will need to set some of the environment variables listed above (not those set by the platform), using either the Heroku CLI or the Heroku dashboard.
 
@@ -49,8 +49,6 @@ You will need to set some of the environment variables listed above (not those s
 Create a project on Fly.io and deploy the application using the `fly` CLI.
 
 A `fly.toml` configuration file is provided in the repository, but you might need to tweak it.
-
-The `Procfile` is not used by Fly.io.
 
 You will need to set some of the environment variables listed above (not those set by the platform), using either the `fly` CLI or the Fly.io dashboard.
 
