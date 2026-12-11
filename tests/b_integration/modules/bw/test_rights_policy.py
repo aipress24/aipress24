@@ -333,12 +333,11 @@ def test_eligibility_buyer_with_micro_bw_can_buy(db_session: Session):
     assert is_eligible_for_cession(buyer, post) is True
 
 
-def test_eligibility_micro_seller_policy_honoured(
-    db_session: Session,
-):
-    """A journalist with a ``micro`` BW publishes a post ; their
-    rights-sales policy should be honoured by buyers (the
-    `none` option blocks every cession)."""
+@pytest.mark.parametrize("seller_bw_type", ["micro", "news_agency"])
+def test_eligibility_seller_policy_honoured(db_session: Session, seller_bw_type: str):
+    """A journalist-in-micro-entreprise, or a news agency employing the
+    journalist (#0421), holds the rights: its policy is the one buyers
+    meet (the `none` option blocks every cession)."""
     seller_org = Organisation(name="Seller Micro Org")
     buyer_org = Organisation(name="Buyer Media Org")
     db_session.add_all([seller_org, buyer_org])
@@ -354,6 +353,7 @@ def test_eligibility_micro_seller_policy_honoured(
     db_session.flush()
 
     seller_bw = _make_micro_bw(db_session, seller, seller_org)
+    seller_bw.bw_type = seller_bw_type
     _make_media_bw(db_session, buyer, buyer_org)
 
     seller_bw.rights_sales_policy = {
@@ -375,13 +375,14 @@ def test_eligibility_micro_seller_policy_honoured(
     assert is_eligible_for_cession(buyer, post) is False
 
 
-def test_eligibility_buyer_without_rights_holder_bw(
-    db_session: Session, seller_and_buyer
+@pytest.mark.parametrize("buyer_bw_type", ["pr", "news_agency"])
+def test_eligibility_buyer_without_buyer_bw(
+    db_session: Session, seller_and_buyer, buyer_bw_type: str
 ):
-    """A buyer whose only BW is `pr` (not in `_RIGHTS_HOLDER_BW_TYPES`)
-    is NOT eligible. Pins the « only media + micro hold rights » rule."""
+    """Only media and micro BWs buy licences: a `pr` BW does not, and
+    neither does a news agency, which sells its own content (#0421)."""
     seller, _, buyer, buyer_bw, _ = seller_and_buyer
-    buyer_bw.bw_type = "pr"
+    buyer_bw.bw_type = buyer_bw_type
     db_session.flush()
 
     post = ArticlePost(

@@ -5,10 +5,10 @@
 """Cession de droits — editor settings page (MVP v0).
 
 Route: GET/POST `/BW/rights-policy`. Owner-only. Visible on the BW
-dashboard as a card, for BW of type `media` (employer's
-rights-sales policy on staff content) and `micro` (the
-micro-enterprise journalist's policy on their own content per the
-platform CGV — bug #0112).
+dashboard as a card, for the BWs that hold the rights on their content:
+`media` and `news_agency` (the employer's policy on staff content,
+#0421) and `micro` (the micro-enterprise journalist's policy on their
+own content per the platform CGV, #0112).
 """
 
 from __future__ import annotations
@@ -23,7 +23,10 @@ from app.enums import BWStatus
 from app.flask.extensions import db
 from app.modules.bw.bw_activation import bp
 from app.modules.bw.bw_activation.models.business_wall import BusinessWall
-from app.modules.bw.bw_activation.rights_policy import get_policy
+from app.modules.bw.bw_activation.rights_policy import (
+    RIGHTS_HOLDER_BW_TYPES,
+    get_policy,
+)
 from app.modules.bw.bw_activation.user_utils import current_business_wall
 from app.modules.bw.bw_activation.utils import is_bw_manager_or_admin
 
@@ -34,10 +37,8 @@ VALID_OPTIONS: frozenset[str] = frozenset(
     {"all_subscribed", "whitelist", "blacklist", "none"}
 )
 
-# BW types whose owners can configure a rights-sales policy. `media`
-# = the publisher of staff articles, `micro` = the journalist-as-
-# micro-entreprise (per the platform CGV, bug #0112).
-ALLOWED_BW_TYPES: tuple[str, ...] = ("media", "micro")
+# The BWs that hold the rights on their content set the policy.
+ALLOWED_BW_TYPES: tuple[str, ...] = RIGHTS_HOLDER_BW_TYPES
 
 # BW type eligible to appear in the media-picker (i.e. the rows
 # returned by `_get_media_business_walls`).
@@ -64,7 +65,7 @@ def is_valid_option(option: str) -> bool:
 def can_configure_rights_policy(bw_type: str | None) -> bool:
     """Pure : True iff a BW of this type may configure a policy.
 
-    Only `media` and `micro` BWs expose the rights-policy page ; any
+    Only the `ALLOWED_BW_TYPES` expose the rights-policy page ; any
     other type is rejected with a 404 (route raises NotFound).
     """
     return bw_type in ALLOWED_BW_TYPES

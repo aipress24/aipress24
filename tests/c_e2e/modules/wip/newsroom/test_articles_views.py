@@ -132,17 +132,20 @@ class TestArticlesIndex:
         assert response.status_code == 200
         assert "Gérer les modalités" not in response.data.decode()
 
-    def test_index_shows_rights_reminder_for_media_bw(
+    @pytest.mark.parametrize("bw_type", ["media", "micro", "news_agency"])
+    def test_index_shows_rights_reminder_to_rights_holders(
         self,
         app,
         db_session: Session,
         test_user: User,
         test_org: Organisation,
         test_article: Article,
+        bw_type: str,
     ):
-        """A user whose active BW is `media` sees a link to rights-policy."""
+        """The manager of a BW that holds the rights on its content sees a
+        link to rights-policy, and the page opens for them (#0421)."""
         bw = BusinessWall(
-            bw_type="media",
+            bw_type=bw_type,
             status=BWStatus.ACTIVE.value,
             owner_id=test_user.id,
             payer_id=test_user.id,
@@ -152,7 +155,7 @@ class TestArticlesIndex:
         db_session.add(bw)
         db_session.commit()
         test_org.bw_id = bw.id
-        test_org.bw_active = "media"
+        test_org.bw_active = bw_type
         db_session.commit()
 
         client = make_authenticated_client(app, test_user)
@@ -162,6 +165,7 @@ class TestArticlesIndex:
         body = response.data.decode()
         assert "Gérer les modalités" in body
         assert "/BW/rights-policy" in body
+        assert client.get("/BW/rights-policy").status_code == 200
 
     def test_no_rights_reminder_for_media_staff_without_management_role(
         self,

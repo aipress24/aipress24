@@ -20,6 +20,9 @@ from app.modules.bw.bw_activation.bw_cancellation import (
 from app.modules.bw.bw_activation.bw_invitation import sync_all_pr_missions
 from app.modules.bw.bw_activation.bw_product import evaluate_subscription
 from app.modules.bw.bw_activation.config import BW_TYPES
+from app.modules.bw.bw_activation.routes.rights_policy import (
+    can_configure_rights_policy,
+)
 from app.modules.bw.bw_activation.stripe_subs_upgrade import change_bw_subscription_tier
 from app.modules.bw.bw_activation.user_utils import (
     MISSION_LABELS,
@@ -108,6 +111,8 @@ def dashboard():
         active_manageable=active_manageable,
         user_role_label=user_role_label,
         is_admin_override=is_admin_override,
+        can_configure_rights=current_bw is not None
+        and can_configure_rights_policy(current_bw.bw_type),
     )
 
 

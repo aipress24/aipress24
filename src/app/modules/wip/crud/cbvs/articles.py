@@ -58,7 +58,8 @@ def _absolute_url_for(endpoint: str, **values) -> str:
 
 # Custom list template for articles: adds a discreet reminder banner
 # pointing to the cession-droits policy page, visible only for users
-# who manage an active BW of type `media`. The banner is shown at the top
+# who manage an active BW holding the rights on its content. The banner
+# is shown at the top
 # of the newsroom article index — which is the landing page right
 # after publishing an article (the publish handler redirects here).
 # ref: `local-notes/specs/cession-droits-mvp.md` §7.3.
@@ -111,15 +112,19 @@ _ARTICLE_MODIFIER_TEMPLATE = """
 """
 
 
-def _user_manages_media_bw() -> bool:
-    """True if the current user's active BW is of type `media` and they
-    may manage it.
+def _user_manages_rights_policy() -> bool:
+    """True if the current user may set the rights policy of their active
+    BW: one that holds the rights on its content (#0421), which they
+    manage.
 
     The banner links to `/BW/rights-policy`, which only BW managers and
     admins can open: a plain staff journalist must not see a link that
     answers « Accès non autorisé » (#0366).
     """
     from app.enums import BWStatus
+    from app.modules.bw.bw_activation.routes.rights_policy import (
+        can_configure_rights_policy,
+    )
     from app.modules.bw.bw_activation.user_utils import current_business_wall
     from app.modules.bw.bw_activation.utils import is_bw_manager_or_admin
 
@@ -129,7 +134,7 @@ def _user_manages_media_bw() -> bool:
     bw = current_business_wall(user)
     return (
         bw is not None
-        and bw.bw_type == "media"
+        and can_configure_rights_policy(bw.bw_type)
         and bw.status == BWStatus.ACTIVE.value
         and is_bw_manager_or_admin(user, bw)
     )
@@ -274,7 +279,7 @@ class ArticlesWipView(BaseWipView):
         return {
             "title": self.label_main,
             "table": self._make_table(q),
-            "rights_reminder": _user_manages_media_bw(),
+            "rights_reminder": _user_manages_rights_policy(),
         }
 
     @templated(_ARTICLE_VOIR_TEMPLATE)

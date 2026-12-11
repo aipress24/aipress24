@@ -31,17 +31,26 @@ DEFAULT_POLICY: dict[str, Any] = {
 
 _VALID_OPTIONS = {"all_subscribed", "whitelist", "blacklist", "none"}
 
-# BW types that hold reproduction rights on their content :
-# - `media` : the publisher of staff-produced articles.
-# - `micro` : a journalist-in-micro-entreprise — per the platform
-#   CGV, the rights holder of their own production. Ref : bug
-#   #0112.
+# BW types that hold reproduction rights on their content, and set the
+# policy its sales follow:
+# - `media`: the publisher of staff-produced articles.
+# - `micro`: a journalist-in-micro-entreprise, per the platform CGV the
+#   rights holder of their own production (#0112).
+# - `news_agency`: the agency employing the journalists (#0421).
 #
 # Taken from `BWType` rather than spelled as bare strings: these values
 # are matched against `BusinessWall.bw_type` in SQL, so a rename on the
-# enum that this tuple did not follow would close the cession gate for
+# enum that these tuples did not follow would close the cession gate for
 # every media, silently and with a green suite.
-_RIGHTS_HOLDER_BW_TYPES: tuple[str, ...] = (BWType.MEDIA.value, BWType.MICRO.value)
+RIGHTS_HOLDER_BW_TYPES: tuple[str, ...] = (
+    BWType.MEDIA.value,
+    BWType.MICRO.value,
+    BWType.NEWS_AGENCY.value,
+)
+
+# BW types that may buy a licence. A separate list: a news agency sells
+# its content without being a buyer.
+_BUYER_BW_TYPES: tuple[str, ...] = (BWType.MEDIA.value, BWType.MICRO.value)
 
 
 def normalise_policy(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -118,8 +127,7 @@ def is_eligible_for_cession(user: User | None, post: Post) -> bool:
 
     Rules:
     - The user must have an active BW of type ``media`` or
-      ``micro`` (both are recognised as rights-holder BWs — see
-      `_RIGHTS_HOLDER_BW_TYPES`).
+      ``micro`` (see `_BUYER_BW_TYPES`).
     - The Post's frozen policy must authorise that BW.
     - A Null snapshot (pre-MVP content) is treated as ``all_subscribed``.
     """
@@ -137,14 +145,14 @@ def is_eligible_for_cession(user: User | None, post: Post) -> bool:
 
 
 def _buyer_media_bw_for(user: User) -> BusinessWall | None:
-    """Return the user's active rights-holder BW (media or micro)."""
+    """Return the user's active buyer BW (media or micro)."""
     org_id = user.organisation_id
     if org_id is None:
         return None
     stmt = (
         sa.select(BusinessWall)
         .where(BusinessWall.organisation_id == org_id)
-        .where(BusinessWall.bw_type.in_(_RIGHTS_HOLDER_BW_TYPES))
+        .where(BusinessWall.bw_type.in_(_BUYER_BW_TYPES))
         .where(BusinessWall.status == BWStatus.ACTIVE.value)
         .limit(1)
     )
@@ -182,7 +190,7 @@ def emitter_bw_for_post(post: Post) -> BusinessWall | None:
 
     Priority: `post.publisher` (explicit), then `post.media`, then the
     BW tied to the Post owner's organisation. Returns None if no
-    rights-holder BW (media or micro) can be resolved — the caller
+    rights-holder BW (`RIGHTS_HOLDER_BW_TYPES`) can be resolved — the caller
     should treat that as ``all_subscribed`` (the default).
     """
     candidate_org_ids = _collect_candidate_org_ids(post)
@@ -192,7 +200,7 @@ def emitter_bw_for_post(post: Post) -> BusinessWall | None:
     stmt = (
         sa.select(BusinessWall)
         .where(BusinessWall.organisation_id.in_(candidate_org_ids))
-        .where(BusinessWall.bw_type.in_(_RIGHTS_HOLDER_BW_TYPES))
+        .where(BusinessWall.bw_type.in_(RIGHTS_HOLDER_BW_TYPES))
         .where(BusinessWall.status == BWStatus.ACTIVE.value)
         .limit(1)
     )

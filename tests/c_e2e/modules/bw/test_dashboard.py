@@ -80,6 +80,19 @@ class TestDashboard:
         assert response.status_code == 200
         assert b"en tant qu'administrateur du site" not in response.data
 
+    def test_news_agency_configures_its_rights_policy(self, app: Flask, fresh_db):
+        """A news agency sells the rights on its journalists' content:
+        its dashboard offers the rights-policy card (#0421)."""
+        data = create_bw_test_data(fresh_db)
+        data["media_bw"].bw_type = "news_agency"
+        fresh_db.session.commit()
+        client = make_authenticated_client(app, data["media_owner"])
+
+        response = client.get("/BW/dashboard")
+
+        assert response.status_code == 200
+        assert "Modalités de cession de droits" in response.data.decode()
+
     def test_admin_accesses_dashboard_with_admin_banner(self, app: Flask, fresh_db):
         """A site admin who is not BW manager sees the admin warning banner."""
         data = create_bw_test_data(fresh_db)

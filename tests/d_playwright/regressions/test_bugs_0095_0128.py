@@ -258,9 +258,9 @@ def test_bug_0112_rights_policy_has_media_picker(
     assert resp is not None
     if resp.status == 404:
         # `can_configure_rights_policy` : la page n'existe que pour les
-        # BW `media` et `micro`. Une autre BW épinglée n'est pas une
-        # régression du #0112.
-        pytest.skip("pinned BW is not a media/micro one — no rights-policy page")
+        # BW qui détiennent les droits (`media`, `micro`, `news_agency`).
+        # Une autre BW épinglée n'est pas une régression du #0112.
+        pytest.skip("pinned BW holds no rights — no rights-policy page")
     assert resp.status < 400
 
     # Post-fix : must have checkboxes, NOT a textarea

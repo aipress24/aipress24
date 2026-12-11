@@ -136,7 +136,7 @@ class TestBWTypesBusinessRules:
 
     def test_micro_is_free(self):
         """`micro` (single-journalist micro-entreprise) is free.
-        Pin so the rights-holder asymmetry (`_RIGHTS_HOLDER_BW_TYPES`
+        Pin so the rights-holder asymmetry (`RIGHTS_HOLDER_BW_TYPES`
         in rights_policy.py) stays aligned with the pricing."""
         assert BW_TYPES[BWType.MICRO.value]["free"] is True
 

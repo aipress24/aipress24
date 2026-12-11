@@ -144,11 +144,11 @@ class TestIsValidOption:
 
 class TestCanConfigureRightsPolicy:
     """Pure : eligibility gate for the page itself (the route raises
-    NotFound when False). Pin the « media + micro » contract so a
-    future addition of agency / pr / academics BWs to the
+    NotFound when False). Pin the « media + micro + news_agency »
+    contract so a future addition of pr / academics BWs to the
     rights-policy UI is conscious."""
 
-    @pytest.mark.parametrize("bw_type", ["media", "micro"])
+    @pytest.mark.parametrize("bw_type", ["media", "micro", "news_agency"])
     def test_allowed_bw_types(self, bw_type):
         assert can_configure_rights_policy(bw_type) is True
 
@@ -179,9 +179,9 @@ class TestCanConfigureRightsPolicy:
         assert isinstance(can_configure_rights_policy("agency"), bool)
 
     def test_allowed_set_pinned(self):
-        """Pin the canonical set exactly. Bug #0112 added `micro` ;
-        a future rollback of that bug-fix would be caught here."""
-        assert ALLOWED_BW_TYPES == ("media", "micro")
+        """Pin the canonical set exactly. Bug #0112 added `micro`, #0421
+        `news_agency`; a rollback of either would be caught here."""
+        assert ALLOWED_BW_TYPES == ("media", "micro", "news_agency")
 
 
 # ── is_picker_candidate ──────────────────────────────────────────────

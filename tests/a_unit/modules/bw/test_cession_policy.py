@@ -24,8 +24,9 @@ import pytest
 
 from app.enums import BWType
 from app.modules.bw.bw_activation.rights_policy import (
-    _RIGHTS_HOLDER_BW_TYPES,
+    _BUYER_BW_TYPES,
     DEFAULT_POLICY,
+    RIGHTS_HOLDER_BW_TYPES,
     _collect_candidate_org_ids,
     evaluate_cession_policy,
     get_policy,
@@ -304,22 +305,32 @@ class TestNormalisePolicy:
         assert get_policy(_BW(rights_sales_policy=raw)) == normalise_policy(raw)
 
 
-# ── _RIGHTS_HOLDER_BW_TYPES — the load-bearing business rule ─────────
+# ── Who sells and who buys — the load-bearing business rules ─────────
 
 
-def test_rights_holders_are_media_and_micro():
-    """Exactly two BW types hold reproduction rights on their content.
+def test_rights_holders_are_media_micro_and_news_agencies():
+    """Three BW types hold reproduction rights on their content.
 
-    `micro` is deliberate — bug #0112, a journalist in micro-entreprise
-    owns their production per the platform CGV. Adding a third is a
-    business decision and must update this test.
+    `micro` is a journalist in micro-entreprise, who owns their
+    production per the platform CGV (#0112); `news_agency` sells the
+    rights on its journalists' content, as a media does (#0421). Adding
+    another is a business decision and must update this test.
 
     Compared against `BWType` members, not string literals: these values
     go into a SQL `IN` clause against `BusinessWall.bw_type`, so a
     literal that stopped tracking the enum would close the cession gate
     for every media with the suite still green.
     """
-    assert set(_RIGHTS_HOLDER_BW_TYPES) == {BWType.MEDIA.value, BWType.MICRO.value}
+    assert set(RIGHTS_HOLDER_BW_TYPES) == {
+        BWType.MEDIA.value,
+        BWType.MICRO.value,
+        BWType.NEWS_AGENCY.value,
+    }
+
+
+def test_buyers_are_media_and_micro():
+    """A news agency sells its content without buying a licence."""
+    assert set(_BUYER_BW_TYPES) == {BWType.MEDIA.value, BWType.MICRO.value}
 
 
 # ── _collect_candidate_org_ids — who could hold the rights ──────────
