@@ -148,6 +148,14 @@ class TestAdminDashboardPage:
         response = admin_client.get("/admin/dashboard")
         assert response.status_code == 200
 
+    def test_dashboard_shows_sign_ups_and_sign_ins(
+        self, admin_client: FlaskClient
+    ) -> None:
+        response = admin_client.get("/admin/dashboard")
+        body = response.data.decode()
+        assert "Nouveaux utilisateurs (#) / jour" in body
+        assert "Utilisateurs connectés (#) / jour" in body
+
 
 class TestAdminPromotionsPage:
     """Integration tests for admin promotions page."""

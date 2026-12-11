@@ -22,13 +22,17 @@ DURATIONS: list[tuple[str, dict[str, Any]]] = [
 
 
 def update_stats(date=None) -> None:
-    """Update the various time series data for the app."""
+    """Update the various time series data for the app.
 
-    metric_classes = lookup(Metric)
-    metrics = [cls() for cls in metric_classes]
+    With a `date`, recompute the windows ending then; the metrics that
+    can only be read live are left alone.
+    """
+
+    metrics = [cls() for cls in lookup(Metric)]
 
     if date:
         now = arrow.get(date)
+        metrics = [metric for metric in metrics if not metric.live_only]
     else:
         now = arrow.now()
 

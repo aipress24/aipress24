@@ -16,6 +16,18 @@ from app.services.stats._models import StatsRecord
 
 WIDGETS = [
     {
+        "metric": "count_new_users",
+        "duration": "day",
+        "label": "Nouveaux utilisateurs (#) / jour",
+        "color": "crimson",
+    },
+    {
+        "metric": "logged_in_users",
+        "duration": "day",
+        "label": "Utilisateurs connectés (#) / jour",
+        "color": "royalblue",
+    },
+    {
         "metric": "count_articles",
         "duration": "day",
         "label": "Articles créés (#) / jour",

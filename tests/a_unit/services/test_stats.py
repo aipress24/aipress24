@@ -15,6 +15,8 @@ from app.services.stats._metrics import (
     ActiveOrganisations,
     ActiveUsers,
     CountContents,
+    CountNewUsers,
+    LoggedInUsers,
     Metric,
 )
 from app.services.stats._models import StatsRecord
@@ -186,6 +188,71 @@ class TestCountContents:
         end = arrow.get(now.shift(hours=1))
         result = metric.compute(start, end)
         assert result == 1.0
+
+
+class TestCountNewUsers:
+    """Sign-ups: the users whose registration falls in the window."""
+
+    def test_counts_the_sign_ups_of_the_window(self, db: SQLAlchemy) -> None:
+        now = arrow.now()
+        db.session.add_all(
+            [
+                User(email="new@example.com", submited_at=now.shift(hours=-2)),
+                User(email="old@example.com", submited_at=now.shift(days=-3)),
+                User(
+                    email="clone@example.com",
+                    submited_at=now.shift(hours=-1),
+                    is_clone=True,
+                ),
+            ]
+        )
+        db.session.flush()
+
+        result = CountNewUsers().compute(now.shift(days=-1), now)
+
+        assert result == 1.0
+
+
+class TestLoggedInUsers:
+    """Users who signed in during the window, each counted once."""
+
+    def test_counts_the_users_who_signed_in(self, db: SQLAlchemy) -> None:
+        now = arrow.now()
+        db.session.add_all(
+            [
+                User(
+                    email="today@example.com",
+                    current_login_at=now.shift(hours=-3).datetime,
+                    login_count=4,
+                ),
+                User(
+                    email="last-week@example.com",
+                    current_login_at=now.shift(days=-6).datetime,
+                ),
+                User(email="never@example.com"),
+            ]
+        )
+        db.session.flush()
+
+        result = LoggedInUsers().compute(now.shift(days=-1), now)
+
+        assert result == 1.0
+
+    def test_is_not_recomputed_for_a_past_date(self, db: SQLAlchemy) -> None:
+        """Only the latest sign-in is stored: for a past day, the count
+        would miss everyone who has signed in again since. A backfill
+        (`flask job stats recalc`) must leave the series alone."""
+        update_stats(date="2024-01-15")
+
+        keys = {r.key for r in db.session.query(StatsRecord).all()}
+        assert "count_new_users" in keys
+        assert "logged_in_users" not in keys
+
+    def test_is_computed_on_the_daily_run(self, db: SQLAlchemy) -> None:
+        update_stats()
+
+        keys = {r.key for r in db.session.query(StatsRecord).all()}
+        assert "logged_in_users" in keys
 
 
 class TestUpdateStats:
