@@ -14,6 +14,7 @@ from app.models.auth import User
 from app.models.content import BaseContent
 from app.services.stats._compute import (
     DURATIONS,
+    _calendar_month,
     _calendar_week,
     recalc_stats,
     update_stats,
@@ -335,6 +336,16 @@ class TestDurationsConstant:
         for _name, window in DURATIONS:
             start, end = window(now)
             assert start < end
+
+
+class TestCalendarMonth:
+    """A month runs from its 1st, local time, and is keyed by it."""
+
+    def test_the_run_on_the_1st_closes_the_month_before(self) -> None:
+        start, end = _calendar_month(arrow.get("2024-03-01T02:00:00", tzinfo=LOCAL_TZ))
+
+        assert start == arrow.get("2024-02-01T00:00:00", tzinfo=LOCAL_TZ)
+        assert end.date().isoformat() == "2024-02-29"
 
 
 class TestCalendarWeek:

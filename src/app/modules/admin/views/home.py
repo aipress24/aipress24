@@ -6,13 +6,13 @@
 
 from __future__ import annotations
 
-from flask import redirect, render_template, url_for
+from flask import abort, redirect, render_template, request, url_for
 
 from app.flask.lib.nav import nav
 from app.modules.admin import blueprint
-from app.modules.admin.views._dashboard import WIDGETS, Widget
+from app.modules.admin.views._dashboard import DEFAULT_PERIOD, PERIODS, widgets_for
 
-__all__ = ["WIDGETS", "Widget", "dashboard", "index"]
+__all__ = ["dashboard", "index"]
 
 
 @blueprint.route("/")
@@ -29,10 +29,14 @@ def index():
     label="Tableau de bord",
 )
 def dashboard():
-    """Admin dashboard."""
-    widgets = [Widget(**widget_args) for widget_args in WIDGETS]
+    """Admin dashboard: one chart per metric, by day, week or month."""
+    period = PERIODS.get(request.args.get("period", DEFAULT_PERIOD))
+    if period is None:
+        abort(404)
     return render_template(
         "admin/pages/dashboard.j2",
         title="Tableau de bord",
-        widgets=widgets,
+        periods=PERIODS,
+        period=period,
+        widgets=widgets_for(period),
     )

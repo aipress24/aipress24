@@ -23,11 +23,11 @@ class StatsJob(Job):
         """Run statistics update job.
 
         Args:
-            *args: Command arguments. If first arg is 'recalc', recalculate
-                  stats for the past 365 days.
+            *args: Command arguments. `recalc [days]` recomputes the past
+                  `days` days (365 by default).
         """
         if args and args[0] == "recalc":
-            recalc_stats()
+            recalc_stats(*(int(days) for days in args[1:2]))
         else:
             update_stats()
         db.session.commit()

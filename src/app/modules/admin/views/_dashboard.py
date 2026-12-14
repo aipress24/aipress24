@@ -14,111 +14,81 @@ from app.constants import LOCAL_TZ
 from app.flask.extensions import db
 from app.services.stats._models import StatsRecord
 
-WIDGETS = [
-    {
-        "metric": "count_new_users",
-        "duration": "day",
-        "label": "Nouveaux utilisateurs (#) / jour",
-        "color": "crimson",
-    },
-    {
-        "metric": "logged_in_users",
-        "duration": "day",
-        "label": "Utilisateurs connectés (#) / jour",
-        "color": "royalblue",
-    },
-    {
-        "metric": "count_articles",
-        "duration": "day",
-        "label": "Articles créés (#) / jour",
-        "color": "seagreen",
-    },
-    {
-        "metric": "count_articles",
-        "duration": "week",
-        "label": "Articles créés (#) / semaine",
-        "color": "seagreen",
-    },
-    {
-        "metric": "count_communiques",
-        "duration": "day",
-        "label": "Communiqués créés (#) / jour",
-        "color": "darkorange",
-    },
-    {
-        "metric": "count_communiques",
-        "duration": "week",
-        "label": "Communiqués créés (#) / semaine",
-        "color": "darkorange",
-    },
-    {
-        "metric": "count_events",
-        "duration": "day",
-        "label": "Événements créés (#) / jour",
-        "color": "mediumpurple",
-    },
-    {
-        "metric": "count_events",
-        "duration": "week",
-        "label": "Événements créés (#) / semaine",
-        "color": "mediumpurple",
-    },
-    {
-        "metric": "count_sujets",
-        "duration": "day",
-        "label": "Sujets créés (#) / jour",
-        "color": "teal",
-    },
-    {
-        "metric": "count_sujets",
-        "duration": "week",
-        "label": "Sujets créés (#) / semaine",
-        "color": "teal",
-    },
-    {
-        "metric": "count_contents",
-        "duration": "day",
-        "label": "Tous contenus créés (#) / jour",
-        "color": "steelblue",
-    },
-    {
-        "metric": "count_contents",
-        "duration": "week",
-        "label": "Tous contenus créés (#) / semaine",
-        "color": "steelblue",
-    },
+
+@define(frozen=True)
+class Period:
+    """A choice of the dashboard selector: which records, over how long."""
+
+    duration: str
+    label: str
+    unit: str
+    span: str
+    #: How far back from today the charts go; None for since the origin.
+    lookback: dict[str, int] | None
+    date_format: str
+
+
+PERIODS = {
+    "day": Period("day", "Jour", "jour", "30 derniers jours", {"days": -30}, "%d/%m"),
+    "week": Period(
+        "week",
+        "Semaine",
+        "semaine",
+        "52 dernières semaines",
+        {"weeks": -52},
+        "%d/%m/%Y",
+    ),
+    "month": Period("month", "Mois", "mois", "Depuis l'origine", None, "%m/%Y"),
+}
+DEFAULT_PERIOD = "day"
+
+#: (metric, label, color) of each chart, in the order shown.
+METRICS = [
+    ("count_new_users", "Nouveaux utilisateurs", "crimson"),
+    ("logged_in_users", "Utilisateurs connectés", "royalblue"),
+    ("count_articles", "Articles créés", "seagreen"),
+    ("count_communiques", "Communiqués créés", "darkorange"),
+    ("count_events", "Événements créés", "mediumpurple"),
+    ("count_sujets", "Sujets créés", "teal"),
+    ("count_contents", "Tous contenus créés", "steelblue"),
 ]
+
+
+def widgets_for(period: Period) -> list[Widget]:
+    """One chart per metric, over `period`."""
+    return [Widget(metric, name, color, period) for metric, name, color in METRICS]
 
 
 @define
 class Widget:
     metric: str
-    duration: str
-    label: str
+    name: str
     color: str
+    period: Period
 
     @property
     def id(self) -> str:
-        return f"{self.metric}-{self.duration}"
+        return f"{self.metric}-{self.period.duration}"
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} (#) / {self.period.unit}"
 
     def get_data(self):
+        period = self.period
         stmt = (
             select(StatsRecord)
             .where(StatsRecord.key == self.metric)
-            .where(StatsRecord.duration == self.duration)
+            .where(StatsRecord.duration == period.duration)
             .order_by(StatsRecord.date)
         )
+        if period.lookback is not None:
+            since = arrow.now(LOCAL_TZ).shift(**period.lookback).date()
+            stmt = stmt.where(StatsRecord.date >= since)
         records = db.session.scalars(stmt).all()
 
-        labels = []
-        data = []
-        now = arrow.now(LOCAL_TZ)
-        one_year_ago = now.shift(years=-1).date()
-        for record in records:
-            if record.date < one_year_ago:
-                continue
-            labels.append(record.date.strftime("%d/%m/%Y"))
-            data.append(record.value)
+        labels = [record.date.strftime(period.date_format) for record in records]
+        data = [record.value for record in records]
 
         datasets = [
             {

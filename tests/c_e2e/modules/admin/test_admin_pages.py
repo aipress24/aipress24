@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import arrow
+import pytest
 
 from app.models.auth import User
 from app.models.comment import Comment
@@ -155,6 +156,26 @@ class TestAdminDashboardPage:
         body = response.data.decode()
         assert "Nouveaux utilisateurs (#) / jour" in body
         assert "Utilisateurs connectés (#) / jour" in body
+
+    @pytest.mark.parametrize(
+        ("period", "label"),
+        [
+            ("week", "Articles créés (#) / semaine"),
+            ("month", "Utilisateurs connectés (#) / mois"),
+        ],
+    )
+    def test_dashboard_switches_period(
+        self, admin_client: FlaskClient, period: str, label: str
+    ) -> None:
+        response = admin_client.get(f"/admin/dashboard?period={period}")
+        assert response.status_code == 200
+        assert label in response.data.decode()
+
+    def test_dashboard_rejects_an_unknown_period(
+        self, admin_client: FlaskClient
+    ) -> None:
+        response = admin_client.get("/admin/dashboard?period=year")
+        assert response.status_code == 404
 
 
 class TestAdminPromotionsPage:

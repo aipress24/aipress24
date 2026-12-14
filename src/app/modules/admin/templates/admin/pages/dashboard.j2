@@ -1,6 +1,26 @@
 {% extends "admin/layout/_base.j2" %}
 
 {% block main %}
+    <div class="mb-6 flex items-center gap-4">
+        <nav class="inline-flex gap-2" aria-label="Période">
+            {% for key, choice in periods.items() %}
+                {% if choice == period %}
+                    <a href="{{ url_for('admin.dashboard', period=key) }}"
+                       aria-current="page"
+                       class="px-4 py-2 rounded-md border border-teal-500 bg-teal-600 text-sm font-medium text-white">
+                        {{ choice.label }}
+                    </a>
+                {% else %}
+                    <a href="{{ url_for('admin.dashboard', period=key) }}"
+                       class="px-4 py-2 rounded-md border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        {{ choice.label }}
+                    </a>
+                {% endif %}
+            {% endfor %}
+        </nav>
+        <span class="text-sm text-gray-500">{{ period.span }}</span>
+    </div>
+
     <div class="grid gap-6 grid-cols-1 lg:grid-cols-2">
         {% for widget in widgets %}
             {% set data = widget.get_data() %}

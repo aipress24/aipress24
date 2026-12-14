@@ -25,21 +25,23 @@ def _calendar_week(now: Arrow) -> tuple[Arrow, Arrow]:
     """The week, Monday to Sunday in local time, of the day just ended.
 
     The record is keyed by its Monday, so the daily run updates the week
-    in progress, and the Monday run closes it.
+    in progress, and the Monday run closes it. Months work the same way.
     """
     monday = now.to(LOCAL_TZ).shift(days=-1).floor("week")
     return monday, monday.ceil("week")
 
 
-def _last_month(now: Arrow) -> tuple[Arrow, Arrow]:
-    return now.shift(months=-1), now
+def _calendar_month(now: Arrow) -> tuple[Arrow, Arrow]:
+    """The month, in local time, of the day just ended, keyed by its 1st."""
+    first = now.to(LOCAL_TZ).shift(days=-1).floor("month")
+    return first, first.ceil("month")
 
 
 #: Each duration, with the window (start, end) it covers for a run at `now`.
 DURATIONS: list[tuple[str, Callable[[Arrow], tuple[Arrow, Arrow]]]] = [
     ("day", _last_day),
     ("week", _calendar_week),
-    ("month", _last_month),
+    ("month", _calendar_month),
 ]
 
 
