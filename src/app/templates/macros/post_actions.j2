@@ -1,0 +1,49 @@
+{% macro like_button(post) %}
+    <span class="inline-flex items-center text-sm">
+        <button
+            type="button"
+            class="inline-flex space-x-2 text-gray-400 hover:text-gray-500"
+            hx-post="{{ url_for(post) }}"
+            hx-vals='{"action": "toggle-like"}'
+            hx-target="#likes-{{ post.id }}"
+            hx-swap="innerHTML"
+        >
+            {{ icon("hand-thumb-up", class="h-5 w-5") }}
+            <span id="likes-{{ post.id }}" class="font-medium text-gray-900">{{ post.likes }}</span>
+            <span class="sr-only">likes</span>
+        </button>
+    </span>
+{% endmacro %}
+
+{% macro share_button(post) %}
+    <span class="inline-flex items-center text-sm"
+          title="Partager ce contenu">
+        <button
+            type="button"
+            class="inline-flex space-x-2 text-gray-400 hover:text-gray-500"
+            hx-get="{{ url_for('wire.share_modal', post_id=post.id) }}"
+            hx-target="body"
+            hx-swap="beforeend"
+        >
+            {{ icon("share", class="h-5 w-5") }}
+            <span id="shares-{{ post.id }}" class="font-medium text-gray-900">{{ post.shares }}</span>
+            <span class="sr-only">partages</span>
+        </button>
+    </span>
+{% endmacro %}
+
+{% macro report_button(post) %}
+    <span class="inline-flex items-center text-sm"
+          title="Signaler ce contenu">
+        <button
+            type="button"
+            class="inline-flex space-x-2 text-gray-400 hover:text-gray-500"
+            hx-get="{{ url_for('wire.alert_modal', post_id=post.id) }}"
+            hx-target="body"
+            hx-swap="beforeend"
+        >
+            {{ icon("exclamation-triangle", class="h-5 w-5") }}
+            <span class="sr-only">Signaler ce contenu</span>
+        </button>
+    </span>
+{% endmacro %}

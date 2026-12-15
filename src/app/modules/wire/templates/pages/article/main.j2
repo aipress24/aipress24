@@ -1,3 +1,5 @@
+{% from "macros/post_actions.j2" import like_button, report_button, share_button with context %}
+
 <div
     class="md:flex md:items-center md:justify-between md:space-x-4 lg:border-b lg:pb-6"
 >
@@ -36,6 +38,12 @@
                     </p>
                 </div>
             {% endif %}
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-gray-200 flex items-center space-x-6">
+            {{ like_button(post) }}
+            {{ share_button(post) }}
+            {{ report_button(post) }}
         </div>
     </div>
 </div>
