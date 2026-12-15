@@ -36,7 +36,7 @@
                 OPPORTUNITÉS / Projects sous forme de notifications.
             </p>
             <form method="post"
-                  x-data="{ category: '{{ form.project_category.data or '' }}' }"
+                  x-data='{ category: {{ (form.project_category.data or "")|tojson }} }'
                   class="bg-white p-6 rounded-lg shadow">
                 {{ render_field(form.title) }}
                 {{ render_field(form.description, extra_class="min-h-[160px]") }}

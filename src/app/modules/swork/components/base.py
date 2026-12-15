@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import Select
 
 if TYPE_CHECKING:
@@ -66,7 +67,7 @@ class BaseList(WiredComponent):
         if m:
             zip_code = m.group(1)
             search = search.replace(zip_code, "").strip()
-            stmt = stmt.where(Addressable.zip_code == zip_code)
+            stmt = stmt.where(_addressable_column(stmt, "zip_code") == zip_code)
 
         if search:
             stmt = stmt.where(self.search_clause(search))
@@ -196,7 +197,7 @@ class FilterByCity(Filter):
     def apply(self, stmt: Select, state: dict[str, bool]) -> Select:
         active_options = self.active_options(state)
         if active_options:
-            return stmt.where(Addressable.city.in_(active_options))
+            return stmt.where(_addressable_column(stmt, "city").in_(active_options))
         return stmt
 
 
@@ -214,5 +215,15 @@ class FilterByDept(Filter):
     def apply(self, stmt: Select, state: dict[str, bool]) -> Select:
         active_options = self.active_options(state)
         if active_options:
-            return stmt.where(Addressable.dept_code.in_(active_options))
+            column = _addressable_column(stmt, "dept_code")
+            return stmt.where(column.in_(active_options))
         return stmt
+
+
+def _addressable_column(stmt: Select, name: str) -> InstrumentedAttribute:
+    """Column `name` of the Addressable model that `stmt` selects.
+
+    `Addressable` is an unmapped mixin: its own attributes are not columns
+    of any table, so a clause must name the mapped model's copy.
+    """
+    return getattr(stmt.column_descriptions[0]["entity"], name)

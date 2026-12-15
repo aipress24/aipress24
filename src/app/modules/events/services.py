@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import arrow
 import sqlalchemy as sa
+import sqlalchemy.orm
 
 from app.enums import COMMUNITY_TO_ROLE, AccreditationStatus, RoleEnum
 from app.flask.extensions import db
@@ -135,7 +136,14 @@ def get_participants(
         Accreditation.event_id == event.id,
         Accreditation.status == AccreditationStatus.ACCEPTED,
     )
-    stmt = sa.select(User).where(User.id.in_(ids))
+    # Eager-load what a participant card reads: job title and organisation.
+    stmt = (
+        sa.select(User)
+        .where(User.id.in_(ids))
+        .options(
+            sa.orm.selectinload(User.profile), sa.orm.selectinload(User.organisation)
+        )
+    )
 
     if order_by is not None:
         if isinstance(order_by, tuple):

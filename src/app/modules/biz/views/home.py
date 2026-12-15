@@ -11,7 +11,6 @@ from flask import g, render_template, request
 from sqlalchemy.orm import InstrumentedAttribute
 from svcs.flask import container
 
-from app.enums import RoleEnum
 from app.flask.extensions import db
 from app.flask.routing import url_for
 from app.models.lifecycle import PublicationStatus
@@ -19,7 +18,6 @@ from app.modules.biz import blueprint
 from app.modules.biz.models import (
     EditorialProduct,
     MarketplaceContent,
-    MissionCategory,
     MissionOffer,
 )
 from app.modules.biz.repositories import (
@@ -27,6 +25,7 @@ from app.modules.biz.repositories import (
     MissionOfferRepository,
     ProjectOfferRepository,
 )
+from app.modules.biz.services.mission_visibility import visible_missions_filters
 from app.modules.biz.views._common import (
     DEADLINE_OPTIONS,
     GENERIC_FILTER_SPECS,
@@ -37,13 +36,13 @@ from app.modules.biz.views._filters import (
     JobFilterBar,
     MissionFilterBar,
     ProjectFilterBar,
+    get_distinct_json_values,
     get_euro_options,
     get_filter_conditions,
     get_job_filter_conditions,
     get_mission_filter_conditions,
 )
 from app.modules.kyc.ontology_loader import get_choices as get_ontology_choices
-from app.services.roles import has_role
 
 DEFAULT_BUDGETS = ["1000", "10000"]
 
@@ -91,17 +90,7 @@ def _get_objs(
     current_tab = request.args.get("current_tab", "missions")
     match current_tab:
         case "missions":
-            # Bug #0186 — Journalism missions are visible only to PRESS_MEDIA.
-            # Other communities don't get to know what journalists post. NULL
-            # category (back-compat) stays visible to everyone.
-            extra = []
-            if not has_role(g.user, RoleEnum.PRESS_MEDIA):
-                extra.append(
-                    sa.or_(
-                        MissionOffer.category.is_(None),
-                        MissionOffer.category != MissionCategory.JOURNALISME,
-                    )
-                )
+            extra = visible_missions_filters(g.user)
             if mission_filter_bar:
                 extra.extend(get_mission_filter_conditions(mission_filter_bar))
             repo = container.get(MissionOfferRepository)
@@ -157,11 +146,8 @@ def _get_filters(
                 elif spec.get("options"):
                     options = [{"id": o, "label": o} for o in spec["options"]]
                 elif "ontology_key" in spec:
-                    used_values = _get_distinct_json_values(MissionOffer, filter_id)
-                    try:
-                        choices = get_ontology_choices(spec["ontology_key"])
-                    except Exception:
-                        choices = []
+                    used_values = get_distinct_json_values(MissionOffer, filter_id)
+                    choices = get_ontology_choices(spec["ontology_key"])
                     if isinstance(choices, list):
                         for c in choices:
                             cid, clabel = (
@@ -226,26 +212,6 @@ def _journalism_filters_active(
         mission_filter_bar
         and mission_filter_bar.has_filter("type_mission", "journalisme")
     )
-
-
-def _get_distinct_json_values(model: type, column_name: str) -> set[str]:
-    """Return distinct values stored in a JSON list column."""
-    column = getattr(model, column_name, None)
-    if column is None:
-        return set()
-    stmt = (
-        sa.select(column)
-        .where(model.status == PublicationStatus.PUBLIC)
-        .where(column.is_not(None))
-    )
-    rows = db.session.scalars(stmt).all()
-    values = set()
-    for row in rows:
-        if isinstance(row, list):
-            for item in row:
-                if item:
-                    values.add(str(item))
-    return values
 
 
 def _get_budget_options(column_name: str) -> list[dict[str, str]]:

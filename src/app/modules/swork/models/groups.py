@@ -14,6 +14,9 @@ from app.models.base import Base
 from app.models.mixins import Addressable, IdMixin, LifeCycleMixin, Owned
 from app.services.html_sanitize import SanitizedHTML
 
+# The one privacy value that lists a group and lets anyone open and join it.
+PUBLIC_PRIVACY = "public"
+
 
 class Group(IdMixin, Owned, LifeCycleMixin, Addressable, Base):
     __tablename__ = "soc_group"

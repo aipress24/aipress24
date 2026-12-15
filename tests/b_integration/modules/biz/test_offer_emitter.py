@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 from werkzeug.exceptions import Forbidden
 
-from app.enums import BWRoleType, BWStatus, InvitationStatus
+from app.enums import BWRoleType, BWStatus, BWType, InvitationStatus
 from app.models.auth import User
 from app.models.organisation import Organisation
 from app.modules.biz.views._offers_common import emitter_org_id_for
@@ -47,6 +47,16 @@ def pr_manager(db_session: Session) -> User:
     user = User(email=f"pr-{uuid.uuid4().hex[:8]}@example.com", active=True)
     user.organisation = agency
     db_session.add_all([agency, user])
+    db_session.flush()
+    db_session.add(
+        BusinessWall(
+            bw_type=BWType.PR.value,
+            status=BWStatus.ACTIVE.value,
+            owner_id=user.id,
+            payer_id=user.id,
+            organisation_id=agency.id,
+        )
+    )
     db_session.flush()
     return user
 

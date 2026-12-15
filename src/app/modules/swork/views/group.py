@@ -17,12 +17,13 @@ from app.flask.extensions import db
 from app.flask.lib.nav import nav
 from app.flask.lib.toaster import toast
 from app.flask.lib.view_model import ViewModel
-from app.flask.sqla import get_obj
 from app.models.auth import User
 from app.modules.swork import blueprint
 from app.modules.swork.models import Group, group_members_table
 from app.modules.swork.views._common import (
     GROUP_TABS,
+    card_load_options,
+    get_visible_group,
     is_group_member,
     join_group,
     leave_group,
@@ -35,7 +36,7 @@ class GroupDetailView(MethodView):
     decorators: ClassVar[list] = [nav(parent="groups")]
 
     def get(self, id: str):
-        group_obj = get_obj(id, Group)
+        group_obj = get_visible_group(id, g.user)
 
         # Set dynamic breadcrumb label
         g.nav.label = group_obj.name
@@ -49,7 +50,7 @@ class GroupDetailView(MethodView):
         return render_template("pages/group.j2", **ctx)
 
     def post(self, id: str) -> Response | str:
-        group_obj = get_obj(id, Group)
+        group_obj = get_visible_group(id, g.user)
         action = request.form.get("action", "")
 
         match action:
@@ -114,5 +115,5 @@ class GroupVM(ViewModel):
         stmt1 = sa.select(table.c.user_id).where(table.c.group_id == group.id)
         ids = db.session.scalars(stmt1)
 
-        stmt2 = sa.select(User).where(User.id.in_(ids))
+        stmt2 = sa.select(User).where(User.id.in_(ids)).options(*card_load_options())
         return list(db.session.scalars(stmt2))

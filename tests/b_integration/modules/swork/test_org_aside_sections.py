@@ -111,7 +111,7 @@ class TestEmittedOffers:
 
         with app.test_request_context():
             vm = OrgVM(org)
-            assert [m.title for m in vm.get_missions_emises()] == ["Ma mission"]
+            assert [m.title for m in vm.get_missions_emises(owner)] == ["Ma mission"]
             assert [p.title for p in vm.get_projets_emis()] == ["Mon projet"]
             assert [j.title for j in vm.get_jobs_emis()] == ["Mon offre"]
 
@@ -386,7 +386,7 @@ class TestOffersWon:
         db_session.flush()
 
         with app.test_request_context():
-            titles = {m.title for m in OrgVM(org).get_missions_remportees()}
+            titles = {m.title for m in OrgVM(org).get_missions_remportees(owner)}
 
         assert "Mission gagnée" in titles
         assert "Mission perdue" not in titles, "a PENDING application is not a win"

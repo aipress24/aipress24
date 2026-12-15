@@ -25,6 +25,7 @@ from wtforms import (
 
 from app.enums import RoleEnum
 from app.flask.extensions import db
+from app.flask.sqla import get_public_obj
 from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
 from app.modules.biz import blueprint
@@ -34,12 +35,12 @@ from app.modules.biz.models import (
     MissionOffer,
     MissionStatus,
 )
+from app.modules.biz.services.mission_visibility import may_see_mission
 from app.modules.biz.views._offers_common import (
     date_to_datetime,
     default_new_offer_status,
     emitter_org_id_for,
     euros_to_cents,
-    get_offer_or_404,
     get_user_application,
     handle_apply,
     list_applications,
@@ -108,15 +109,8 @@ def get_mission_subcategories() -> dict[str, list[str]]:
     For JOURNALISME, options come from the `genres` taxonomy (admin-
     editable in /admin/ontology). The other two categories keep their
     hardcoded list — Erick only specced #0201 for the journalism tab.
-
-    Falls back to an empty list if the ontology DB query fails, so a
-    misconfigured environment doesn't take down the publish form.
     """
-    try:
-        journalism = list(get_taxonomy("genres"))
-    except Exception:
-        journalism = []
-    return _build_mission_subcategories(journalism)
+    return _build_mission_subcategories(get_taxonomy("genres"))
 
 
 class MissionOfferForm(Form):
@@ -247,15 +241,11 @@ def _resolve_journalism_field_choices(
     """Pure : given a loader callable + the (form_field, ontology_key)
     mapping, return a dict of form_field → list-of-choices.
 
-    Errors and non-list returns produce an empty list — the form must
-    still render even if a single taxonomy is misconfigured.
+    A loader error propagates; a non-list answer offers no choice.
     """
     out: dict[str, list] = {}
     for field_name, ontology_key in field_mapping:
-        try:
-            choices = loader(ontology_key)
-        except Exception:
-            choices = []
+        choices = loader(ontology_key)
         out[field_name] = choices if isinstance(choices, list) else []
     return out
 
@@ -264,9 +254,7 @@ def _populate_journalism_taxonomy_choices(form: MissionOfferForm) -> None:
     """Bug #0187 — wire each Journalism multi-select to its ontology.
 
     `get_ontology_choices` returns a list of `(value, name)` tuples,
-    matching what WTForms `SelectMultipleField` expects. Failures are
-    swallowed so a missing taxonomy doesn't take down the whole
-    deposit form — the offending field then just has no options.
+    matching what WTForms `SelectMultipleField` expects.
     """
     choices_by_field = _resolve_journalism_field_choices(get_ontology_choices)
     for field_name, choices in choices_by_field.items():
@@ -378,21 +366,15 @@ def missions_new():
 
 
 def enforce_journalism_visibility(mission: MissionOffer) -> None:
-    """Bug #0186 — Journalism missions are only visible to PRESS_MEDIA.
-
-    Abort 404 (not 403) so non-journalists can't probe for the
-    existence of restricted missions. Per Erick : « les autres
-    communautés n'ont pas à savoir ce que postent les journalistes ».
-    """
-    if mission.category != MissionCategory.JOURNALISME:
-        return
-    if not has_role(g.user, RoleEnum.PRESS_MEDIA):
+    """Answer `NotFound` (not `Forbidden`) to a reader who may not see the
+    mission, so its existence is not disclosed."""
+    if not may_see_mission(g.user, mission):
         raise NotFound
 
 
 @blueprint.route("/missions/<int:id>")
 def missions_detail(id: int):
-    mission = get_offer_or_404(MissionOffer, id)
+    mission = get_public_obj(id, MissionOffer)
     enforce_journalism_visibility(mission)
     user = cast(User, g.user)
 
@@ -411,14 +393,14 @@ def missions_detail(id: int):
 
 @blueprint.route("/missions/<int:id>/apply", methods=["POST"])
 def missions_apply(id: int):
-    mission = get_offer_or_404(MissionOffer, id)
+    mission = get_public_obj(id, MissionOffer)
     enforce_journalism_visibility(mission)
     return handle_apply(mission, detail_endpoint=".missions_detail")
 
 
 @blueprint.route("/missions/<int:id>/applications")
 def missions_applications(id: int):
-    mission = get_offer_or_404(MissionOffer, id)
+    mission = get_public_obj(id, MissionOffer)
     enforce_journalism_visibility(mission)
     from app.modules.biz.views._offers_common import require_owner
 
@@ -436,7 +418,7 @@ def missions_applications(id: int):
     methods=["POST"],
 )
 def missions_application_select(id: int, app_id: int):
-    mission = get_offer_or_404(MissionOffer, id)
+    mission = get_public_obj(id, MissionOffer)
     enforce_journalism_visibility(mission)  # Bug #0224
     message = (request.form.get("decision_message") or "").strip()
     return update_application_status(
@@ -453,7 +435,7 @@ def missions_application_select(id: int, app_id: int):
     methods=["POST"],
 )
 def missions_application_reject(id: int, app_id: int):
-    mission = get_offer_or_404(MissionOffer, id)
+    mission = get_public_obj(id, MissionOffer)
     enforce_journalism_visibility(mission)  # Bug #0224
     message = (request.form.get("decision_message") or "").strip()
     return update_application_status(
@@ -467,6 +449,6 @@ def missions_application_reject(id: int, app_id: int):
 
 @blueprint.route("/missions/<int:id>/fill", methods=["POST"])
 def missions_fill(id: int):
-    mission = get_offer_or_404(MissionOffer, id)
+    mission = get_public_obj(id, MissionOffer)
     enforce_journalism_visibility(mission)  # Bug #0224
     return mark_filled(mission, ".missions_detail")

@@ -10,6 +10,7 @@ import re
 from typing import ClassVar, cast
 
 import arrow
+import sqlalchemy as sa
 from email_validator import EmailNotValidError, validate_email
 from flask import flash, redirect, render_template, request
 from flask.views import MethodView
@@ -83,7 +84,6 @@ def record_parrainage_emails(user_id: int, recipient_emails: list[str]) -> None:
             sent_at=now,
         )
         db.session.add(log_entry)
-    db.session.commit()
 
 
 def send_parrainage_emails(sender: User, recipient_emails: list[str]) -> None:
@@ -119,8 +119,7 @@ class ParrainageView(MethodView):
 
     def get(self):
         user = cast("User", current_user)
-        user_id = user.id if hasattr(user, "id") and user.is_authenticated else None
-        sent_count = get_user_parrainage_sent_count(user_id) if user_id else 0
+        sent_count = get_user_parrainage_sent_count(user.id)
         remaining = max(0, MAX_INVITATIONS - sent_count)
 
         return render_template(
@@ -136,10 +135,14 @@ class ParrainageView(MethodView):
 
     def post(self):
         user = cast("User", current_user)
-        user_id = user.id if hasattr(user, "id") and user.is_authenticated else None
+        # Lock the member's row until the commit below: two concurrent
+        # submissions would otherwise both read the same remaining allowance.
+        db.session.execute(
+            sa.select(User.id).where(User.id == user.id).with_for_update()
+        )
 
         raw_emails = request.form.get("emails", "").strip()
-        sent_count = get_user_parrainage_sent_count(user_id) if user_id else 0
+        sent_count = get_user_parrainage_sent_count(user.id)
         remaining = max(0, MAX_INVITATIONS - sent_count)
 
         if not raw_emails:
@@ -195,8 +198,8 @@ class ParrainageView(MethodView):
                 400,
             )
 
-        if user_id:
-            record_parrainage_emails(user_id, valid_emails)
+        record_parrainage_emails(user.id, valid_emails)
+        db.session.commit()
 
         send_parrainage_emails(user, valid_emails)
 

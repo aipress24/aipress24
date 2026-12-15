@@ -7,10 +7,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from time import time
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from attr import define, frozen
+from attr import Factory, define, field, frozen
 from flask import Response, g, make_response, render_template, request
 from flask.views import MethodView
 from sqlalchemy import and_, func, or_, select
@@ -22,7 +21,6 @@ from app.flask.lib.nav import nav
 from app.flask.lib.toaster import toast
 from app.flask.lib.view_model import ViewModel, Wrapper
 from app.flask.sqla import get_multi, get_obj
-from app.logging import warn
 from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
 from app.models.organisation import Organisation
@@ -107,7 +105,7 @@ class OrganisationDetailView(MethodView):
         g.nav.label = org_obj.name
 
         vm = OrgVM(org_obj)
-        tabs = list(self._get_tabs(org_obj))
+        tabs = list(self._get_tabs(vm))
 
         active_bw = get_active_business_wall_for_organisation(org_obj)
         is_bw_manager = False
@@ -154,10 +152,10 @@ class OrganisationDetailView(MethodView):
         db.session.commit()
         return response
 
-    def _get_tabs(self, org_obj: Organisation):
+    def _get_tabs(self, vm: OrgVM):
         """Generate tabs for the organisation page."""
         for tab_class in TAB_CLASSES:
-            tab = tab_class(org=org_obj)
+            tab = tab_class(org=vm.org, vm=vm)
             if tab.guard():
                 yield tab
 
@@ -177,6 +175,7 @@ blueprint.add_url_rule(
 @define
 class Tab(ABC):
     org: Organisation
+    vm: OrgVM = field(default=Factory(lambda self: OrgVM(self.org), takes_self=True))
 
     @abstractmethod
     def guard(self) -> bool: ...
@@ -195,7 +194,7 @@ class OrgContactsTab(Tab):
 
     @property
     def label(self) -> str:
-        count = len(OrgVM(self.org).get_members())
+        count = len(self.vm.members)
         return f"Contacts ({count})"
 
     def guard(self) -> bool:
@@ -341,9 +340,7 @@ class OrgVM(ViewModel):
     """ViewModel for Organisation."""
 
     _cached_bw: BusinessWall | None = None
-    _cached_attrs: dict[str, Any] | None = None
-    _cached_attrs_time: float = 0.0
-    _CACHE_TTL: ClassVar[float] = 60.0  # 1 minute
+    _cached_members: list[OrgMemberVM] | None = None
 
     @property
     def org(self):
@@ -351,7 +348,10 @@ class OrgVM(ViewModel):
 
     @property
     def members(self) -> list[OrgMemberVM]:
-        return self.get_members()
+        """The contacts, read once per view model."""
+        if self._cached_members is None:
+            self._cached_members = self.get_members()
+        return self._cached_members
 
     @property
     def press_releases(self) -> list:
@@ -368,18 +368,14 @@ class OrgVM(ViewModel):
             self._cached_bw = get_active_business_wall_for_organisation(self.org)
         return self._cached_bw
 
-    def _get_cached_attrs(self) -> dict[str, Any]:
-        """Get cached attributes, refresh if expired (1 minute TTL)."""
-
-        if time() - self._cached_attrs_time < self._CACHE_TTL:
-            return self._cached_attrs or {}
-
+    def extra_attrs(self):
         from app.services.activity_stream import get_timeline
+        from app.services.social_graph import adapt
 
-        timeline = get_timeline(object=self.org, limit=5)
-
-        self._cached_attrs = {
-            "members": self.get_members(),
+        viewer = g.user
+        return {
+            "is_following": adapt(viewer).is_following(self.org),
+            "members": self.members,
             "logo_url": self.get_logo_url(),
             "logo_copyright": self.get_logo_copyright(),
             "got_cover_image": self._got_cover_image(),
@@ -389,15 +385,15 @@ class OrgVM(ViewModel):
             "publications": self.get_publications(),
             "press_book": self.get_press_book(),
             "events": self.get_events(),
-            "missions_emises": self.get_missions_emises(),
+            "missions_emises": self.get_missions_emises(viewer),
             "projets_emis": self.get_projets_emis(),
             "jobs_emis": self.get_jobs_emis(),
-            "missions_remportees": self.get_missions_remportees(),
+            "missions_remportees": self.get_missions_remportees(viewer),
             "projets_remportes": self.get_projets_remportes(),
             "events_participes": self.get_events_participes(),
             "nouvelles_recrues": self.get_nouvelles_recrues(),
             "departs": self.get_departs(),
-            "timeline": timeline,
+            "timeline": get_timeline(object=self.org, limit=5),
             "address_formatted": self._get_address_formatted(),
             "type_organisation": self.get_type_organisation(),
             "taille_orga": self._get_taille_orga(),
@@ -412,21 +408,6 @@ class OrgVM(ViewModel):
             "bw_entity_name": self._get_bw_entity_name(),
             "bw_official_name": self._get_bw_official_name(),
         }
-        self._cached_attrs_time = time()
-        return self._cached_attrs
-
-    def extra_attrs(self):
-        from app.services.social_graph import adapt
-
-        is_following = False
-        user = getattr(g, "user", None)
-        if user is not None:
-            try:
-                is_following = adapt(user).is_following(self.org)
-            except Exception:
-                is_following = False
-
-        return self._get_cached_attrs() | {"is_following": is_following}
 
     def _get_bw_name(self) -> str:
         """Return Business Wall name or empty string."""
@@ -600,9 +581,7 @@ class OrgVM(ViewModel):
                         "copyright": img.copyright or "",
                     }
                 )
-                warn("DEBUG", self.bw, url)
-            except RuntimeError as e:
-                warn("DEBUG", self.bw, f"Error: {e}")
+            except RuntimeError:
                 continue
         return images
 
@@ -650,21 +629,27 @@ class OrgVM(ViewModel):
     # et dernières recrues du Business Wall. `emitter_org_id` carries the
     # publishing org on every offer, so « émises » is a direct filter.
 
-    def _offers_emitted(self, model, limit: int) -> list:
+    def _offers_emitted(self, model, limit: int, *criteria) -> list:
         stmt = (
             select(model)
-            .where(model.emitter_org_id == self.org.id)
+            .where(model.emitter_org_id == self.org.id, *criteria)
             .where(model.status == PublicationStatus.PUBLIC)
             .order_by(model.created_at.desc())
             .limit(limit)
         )
         return list(db.session.scalars(stmt))
 
-    def get_missions_emises(self, limit: int = 5) -> list:
-        """Mission offers this organisation has published."""
+    def get_missions_emises(self, viewer: User, limit: int = 5) -> list:
+        """Mission offers this organisation has published that `viewer` may
+        see."""
         from app.modules.biz.models._offers import MissionOffer
+        from app.modules.biz.services.mission_visibility import (
+            visible_missions_filters,
+        )
 
-        return self._offers_emitted(MissionOffer, limit)
+        return self._offers_emitted(
+            MissionOffer, limit, *visible_missions_filters(viewer)
+        )
 
     def get_projets_emis(self, limit: int = 5) -> list:
         """Project offers this organisation has published."""
@@ -711,7 +696,7 @@ class OrgVM(ViewModel):
         """User ids of this org's Business Wall members (owner + accepted
         roles). Used to attribute events / won offers to the organisation
         through its members."""
-        return [u.id for u in self.get_members()]
+        return [u.id for u in self.members]
 
     def get_events_participes(self, limit: int = 5) -> list:
         """Public events that members of this org's BW take part in
@@ -735,7 +720,7 @@ class OrgVM(ViewModel):
         )
         return list(db.session.scalars(stmt))
 
-    def _offers_won(self, model, limit: int) -> list:
+    def _offers_won(self, model, limit: int, *criteria) -> list:
         """Offers of `model` a member of this org won — i.e. that member's
         application was accepted (SELECTED). « Won » has no org-level column,
         so it's derived from the members' selected applications."""
@@ -757,18 +742,21 @@ class OrgVM(ViewModel):
         )
         stmt = (
             select(model)
-            .where(model.id.in_(won_ids))
+            .where(model.id.in_(won_ids), *criteria)
             .where(model.status == PublicationStatus.PUBLIC)
             .order_by(model.created_at.desc())
             .limit(limit)
         )
         return list(db.session.scalars(stmt))
 
-    def get_missions_remportees(self, limit: int = 5) -> list:
-        """Mission offers a member of this org won."""
+    def get_missions_remportees(self, viewer: User, limit: int = 5) -> list:
+        """Mission offers a member of this org won that `viewer` may see."""
         from app.modules.biz.models._offers import MissionOffer
+        from app.modules.biz.services.mission_visibility import (
+            visible_missions_filters,
+        )
 
-        return self._offers_won(MissionOffer, limit)
+        return self._offers_won(MissionOffer, limit, *visible_missions_filters(viewer))
 
     def get_projets_remportes(self, limit: int = 5) -> list:
         """Project offers a member of this org won."""

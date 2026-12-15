@@ -30,12 +30,12 @@ from app.modules.events.services import (
     accredited_ids_among,
 )
 
-from ._common import Calendar, DateFilter, EventListVM
+from ._common import DAY_ARGUMENT, MONTH_ARGUMENT, Calendar, DateFilter, EventListVM
 from ._filters import FILTER_SPECS, FilterBar
 
 LIST_ARGS = {
-    "month": webargs.fields.Str(load_default=""),
-    "day": webargs.fields.Str(load_default=""),
+    "month": MONTH_ARGUMENT,
+    "day": DAY_ARGUMENT,
     "search": webargs.fields.Str(load_default=""),
     "loc": webargs.fields.Str(load_default=""),
     # The event family, as `event_type_to_category` normalises it. A

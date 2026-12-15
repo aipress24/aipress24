@@ -561,8 +561,8 @@ class JobFilterBar(BaseFilterBar):
         taxonomy prefix stripped
         """
         values: set[str] = set()
-        values.update(_get_distinct_json_values(JobOffer, "domain_studient"))
-        values.update(_get_distinct_json_values(JobOffer, "domain_pro"))
+        values.update(get_distinct_json_values(JobOffer, "domain_studient"))
+        values.update(get_distinct_json_values(JobOffer, "domain_pro"))
         seen: set[str] = set()
         options: list[dict] = []
         for value in sorted(values):
@@ -579,11 +579,8 @@ class JobFilterBar(BaseFilterBar):
         """
         filter_id = spec["id"]
         ontology_key = spec["ontology_key"]
-        used_values = _get_distinct_json_values(self.MODEL, filter_id)
-        try:
-            choices = get_ontology_choices(ontology_key)
-        except Exception:
-            choices = []
+        used_values = get_distinct_json_values(self.MODEL, filter_id)
+        choices = get_ontology_choices(ontology_key)
         if not isinstance(choices, list):
             return []
         options: list[dict] = []
@@ -642,7 +639,7 @@ def _get_distinct_values(model: type, column_name: str) -> list[str]:
     return list(db.session.scalars(stmt))
 
 
-def _get_distinct_json_values(model: type, column_name: str) -> set[str]:
+def get_distinct_json_values(model: type, column_name: str) -> set[str]:
     """Return distinct values stored in a JSON list column."""
     column = getattr(model, column_name, None)
     if column is None:
