@@ -281,9 +281,8 @@ def update_business_wall(
     if changes and not dry_run:
         for name, value in changes.items():
             setattr(wall, name, value)
-        organisation = wall.get_organisation()
-        if "name" in changes and organisation:
-            organisation.bw_name = wall.name
+        if "name" in changes:
+            wall.mirror_on_organisation()
         if f"pays_zip_ville{DETAIL}" in changes:
             wall.update_location_fields()
         db.session.commit()

@@ -26,11 +26,14 @@ mutation targets a row already resolved through ``OwnedRepository.get_owned``):
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import arrow
 import sqlalchemy as sa
+import sqlalchemy.exc
+from advanced_alchemy.exceptions import DuplicateKeyError
 from arrow import Arrow, now
 from svcs.flask import container
 
@@ -90,6 +93,8 @@ from app.signals import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from blinker import Signal
     from werkzeug.datastructures import FileStorage
 
@@ -340,7 +345,8 @@ def create_post(
         raise WriteError(413, f"The image {exc} is too large.") from exc
     except InvalidImageError as exc:
         raise WriteError(422, str(exc)) from exc
-    save_post(post)
+    with _reference_conflict():
+        save_post(post)
     return post
 
 
@@ -491,17 +497,36 @@ def delete_event(user: User, model: Event) -> None:
 
 
 def _create(model, repo, updated_signal):
-    repo.add(model, auto_commit=True)
-    updated_signal.send(model)
-    db.session.commit()
+    with _reference_conflict():
+        repo.add(model, auto_commit=False)
+        updated_signal.send(model)
+        db.session.commit()
     return model
 
 
 def _save(model, repo, updated_signal):
-    repo.update(model, auto_commit=False)
-    updated_signal.send(model)
-    db.session.commit()
+    with _reference_conflict():
+        repo.update(model, auto_commit=False)
+        updated_signal.send(model)
+        db.session.commit()
     return model
+
+
+@contextmanager
+def _reference_conflict() -> Generator[None]:
+    """Answer 409 when the unique index refuses an `external_ref`.
+
+    The checks before a write cannot see a concurrent request's row; the
+    index on (owner, reference) can.
+    """
+    try:
+        yield
+    except (sa.exc.IntegrityError, DuplicateKeyError) as exc:
+        if "external_ref" not in f"{exc} {exc.__cause__}":
+            raise
+        db.session.rollback()
+        msg = "external_ref: this reference is already used."
+        raise WriteError(409, msg) from exc
 
 
 def _publish(model, publisher_id, repo, published_signal: Signal) -> None:

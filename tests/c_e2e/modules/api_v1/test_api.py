@@ -97,6 +97,18 @@ def test_scope_is_enforced(client: FlaskClient, seed: SimpleNamespace) -> None:
     assert forbidden.status_code == 403
 
 
+def test_missing_scope_returns_json_403(
+    client: FlaskClient, seed: SimpleNamespace
+) -> None:
+    headers = {"Authorization": f"Bearer {seed.content_only_token}"}
+    response = client.get("/api/v1/members", headers=headers)
+    assert response.status_code == 403
+    assert response.headers["Content-Type"].startswith("application/json")
+    body = response.get_json()
+    assert body["code"] == 403
+    assert body["message"] == ("This token lacks the required scope: read:directory.")
+
+
 def test_members_redact_contact_details(
     client: FlaskClient, seed: SimpleNamespace, auth: dict
 ) -> None:

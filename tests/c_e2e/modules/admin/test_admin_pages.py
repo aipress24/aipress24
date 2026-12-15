@@ -23,6 +23,7 @@ from app.models.short_post import ShortPost
 from app.modules.wip.models.comroom.communique import Communique
 from app.modules.wip.models.newsroom.article import Article
 from app.modules.wire.models import ArticlePost, PressReleasePost
+from app.signals import article_unpublished
 
 if TYPE_CHECKING:
     from flask.testing import FlaskClient
@@ -330,6 +331,55 @@ class TestAdminContentAlerts:
         assert article.deleted_at is not None
         assert post.deleted_at is not None
         assert alert.is_resolved is True
+
+    def test_content_alerts_delete_stops_when_unpublishing_fails(
+        self, admin_client: FlaskClient, db_session
+    ) -> None:
+        """A failed unpublish leaves the content and its alert untouched."""
+        author = User(email="author_unpublish@example.com", active=True)
+        org = Organisation(name="Media Unpublish Test")
+        db_session.add_all([author, org])
+        db_session.flush()
+        article = Article(
+            titre="Article signalé",
+            chapo="Chapo.",
+            contenu="Texte",
+            owner=author,
+            commanditaire_id=author.id,
+            media_id=org.id,
+            date_parution_prevue=arrow.now("Europe/Paris").datetime,
+        )
+        db_session.add(article)
+        db_session.flush()
+        post = ArticlePost(title=article.titre, newsroom_id=article.id, owner=author)
+        db_session.add(post)
+        db_session.flush()
+        alert = ContentAlert(
+            post_id=post.id,
+            post_title=post.title,
+            post_type="Article",
+            reasons=["Contenu inapproprié ou illicite"],
+            reporter_id=author.id,
+            reporter_email=author.email,
+        )
+        db_session.add(alert)
+        db_session.commit()
+
+        def failing_receiver(_article: Article) -> None:
+            msg = "search index unreachable"
+            raise RuntimeError(msg)
+
+        with (
+            article_unpublished.connected_to(failing_receiver),
+            pytest.raises(RuntimeError, match="search index unreachable"),
+        ):
+            admin_client.post(f"/admin/content-alerts/{alert.id}/delete-post")
+
+        db_session.rollback()
+        db_session.refresh(article)
+        db_session.refresh(alert)
+        assert article.deleted_at is None
+        assert alert.is_resolved is False
 
     def test_content_alerts_delete_communique(
         self, admin_client: FlaskClient, db_session

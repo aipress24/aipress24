@@ -23,12 +23,13 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.enums import BWRoleType, InvitationStatus, RoleEnum
+from app.enums import BWRoleType, BWStatus, BWType, InvitationStatus, RoleEnum
 from app.flask.lib.wtforms.fields.rich_select import RichSelectField
 from app.lib.base62 import base62
 from app.models.auth import Role, User
 from app.models.lifecycle import PublicationStatus
 from app.models.organisation import Organisation
+from app.modules.api_v1 import writes
 from app.modules.api_v1.models import ApiToken
 from app.modules.api_v1.security import generate_token
 from app.modules.bw.bw_activation.models.business_wall import BusinessWall
@@ -41,6 +42,7 @@ from app.modules.wip.crud.cbvs._forms import CommuniqueForm
 from app.modules.wip.models import Article, Communique
 from app.modules.wip.models.eventroom import Event
 from app.modules.wire.models import PressReleasePost
+from app.signals import communique_updated
 
 from .conftest import CLASSIFICATION
 
@@ -60,8 +62,18 @@ def _grant_pr_role(
     user as an external PR manager, then may or may not tick the granular
     press-release/events permission. Without the mission, ``can_user_publish_for``
     still returns True (bare role), so this is exactly the state the portal
-    blocks at publish and the API must too.
+    blocks at publish and the API must too. A BWPRe role is an agency's
+    mandate, so ``user``'s organisation gets an active PR agency wall.
     """
+    db_session.add(
+        BusinessWall(
+            bw_type=BWType.PR.value,
+            status=BWStatus.ACTIVE.value,
+            owner_id=user.id,
+            payer_id=user.id,
+            organisation_id=user.organisation_id,
+        )
+    )
     bw_owner = User(email=_email(), active=True)
     db_session.add(bw_owner)
     db_session.flush()
@@ -787,6 +799,69 @@ def test_a_release_is_found_by_its_reference(
         headers=_auth(wseed.other_token),
     ).get_json()
     assert found["items"] == []
+
+
+def test_a_reference_taken_meanwhile_is_a_conflict(
+    client: FlaskClient, wseed: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the index refuses a reference the check let through, answer 409."""
+    token = wseed.author_token
+    _create(client, token, external_ref="doc-race")
+    # Stands in for a concurrent request that checked before this one committed.
+    monkeypatch.setattr(writes, "_check_external_ref", lambda *args, **kwargs: None)
+
+    resp = client.post(
+        "/api/v1/me/press-releases",
+        json={"titre": "again", **CLASSIFICATION, "external_ref": "doc-race"},
+        headers=_auth(token),
+    )
+
+    assert resp.status_code == 409
+    assert resp.get_json()["message"].startswith("external_ref:")
+
+
+def test_a_refusal_carries_its_field_errors(
+    client: FlaskClient, wseed: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object) -> None:
+        raise writes.WriteError(422, "Refused.", {"titre": ["Too long."]})
+
+    monkeypatch.setattr(writes, "create_press_release", refuse)
+
+    resp = client.post(
+        "/api/v1/me/press-releases",
+        json={"titre": "x", **CLASSIFICATION},
+        headers=_auth(wseed.author_token),
+    )
+
+    assert resp.status_code == 422
+    assert resp.headers["Content-Type"].startswith("application/json")
+    body = resp.get_json()
+    assert body["message"] == "Refused."
+    assert body["errors"] == {"titre": ["Too long."]}
+
+
+def test_a_failed_creation_leaves_no_draft(
+    client: FlaskClient, wseed: SimpleNamespace, db_session: Session
+) -> None:
+    def failing_receiver(_model: Communique) -> None:
+        msg = "mirror unreachable"
+        raise RuntimeError(msg)
+
+    with (
+        communique_updated.connected_to(failing_receiver),
+        pytest.raises(RuntimeError, match="mirror unreachable"),
+    ):
+        client.post(
+            "/api/v1/me/press-releases",
+            json={"titre": "Never saved", **CLASSIFICATION},
+            headers=_auth(wseed.author_token),
+        )
+
+    # The request shares this session: end its transaction as teardown would.
+    db_session.rollback()
+    titles = db_session.scalars(select(Communique.titre)).all()
+    assert "Never saved" not in titles
 
 
 def test_a_reference_is_used_once(

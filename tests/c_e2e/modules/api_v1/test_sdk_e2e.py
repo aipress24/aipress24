@@ -30,7 +30,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.enums import BWRoleType, InvitationStatus, RoleEnum
+from app.enums import BWRoleType, BWStatus, BWType, InvitationStatus, RoleEnum
 from app.models.auth import Role, User
 from app.models.lifecycle import PublicationStatus
 from app.models.organisation import Organisation
@@ -133,7 +133,17 @@ def _grant_pr_role(
     mission_granted: bool,
 ) -> None:
     """Give ``user`` an accepted BWPRe role on ``org``'s BW (delegated PR mgr),
-    optionally granting the given content-type mission."""
+    optionally granting the given content-type mission. A BWPRe role is an
+    agency's mandate, so ``user``'s organisation gets an active PR agency wall."""
+    db_session.add(
+        BusinessWall(
+            bw_type=BWType.PR.value,
+            status=BWStatus.ACTIVE.value,
+            owner_id=user.id,
+            payer_id=user.id,
+            organisation_id=user.organisation_id,
+        )
+    )
     bw_owner = User(email=_email(), active=True)
     db_session.add(bw_owner)
     db_session.flush()

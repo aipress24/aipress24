@@ -82,7 +82,6 @@ def test_all_unparameterized_endpoints(app: Flask, fresh_db: SQLAlchemy) -> None
         "/kyc/",
         "/preferences/",
         "/webhook",
-        "/system/boot",
     ]
     # Skip endpoints that are internal helpers or not meant to be called directly
     skip_endpoints = ["update_breadcrumbs"]

@@ -72,12 +72,16 @@ AUTH_EXEMPT_ENDPOINTS = frozenset({"api_v1.root"})
 # --- JSON error envelope (matches flask-smorest's error shape) ------------
 
 
-def json_error(status_code: int, message: str) -> Response:
-    payload = {
+def json_error(
+    status_code: int, message: str, errors: dict[str, list[str]] | None = None
+) -> Response:
+    payload: dict[str, object] = {
         "code": status_code,
         "status": HTTP_STATUS_CODES.get(status_code, "Error"),
         "message": message,
     }
+    if errors:
+        payload["errors"] = errors
     return make_response(jsonify(payload), status_code)
 
 
@@ -133,12 +137,8 @@ def authenticate() -> Response | None:
     if token is None:
         return _unauthorized("Invalid, expired or revoked token.")
 
-    # Best-effort last-seen stamp. A failure here must not fail the request.
-    touch(token)
-    try:
+    if touch(token):
         session.commit()
-    except Exception:
-        session.rollback()
 
     set_identity(token)
     return None

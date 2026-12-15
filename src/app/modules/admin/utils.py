@@ -129,19 +129,14 @@ def commit_session(db_session: scoped_session[Session]) -> str:
     return error
 
 
-def flush_session(db_session: scoped_session[Session]) -> str:
+def flush_session(db_session: scoped_session[Session]) -> None:
     """Flush the session without committing.
 
     Use this in utility functions to make changes visible within the transaction
-    without actually committing to the database.
+    without actually committing to the database. An `IntegrityError`
+    propagates: the request's transaction cannot go on after it.
     """
-    error = ""
-    try:
-        db_session.flush()
-    except IntegrityError as e:
-        db_session.rollback()
-        error = str(e)
-    return error
+    db_session.flush()
 
 
 def _check_bw_owner_removal(user: User) -> str:
@@ -187,7 +182,8 @@ def set_user_organisation(user: User, organisation: Organisation) -> str:
     _mark_user_as_modified(user)
     db_session.merge(user)
     db_session.merge(organisation)
-    return flush_session(db_session)
+    flush_session(db_session)
+    return ""
 
 
 def _delete_organisation_from_db(
@@ -217,13 +213,13 @@ def _mark_organisation_as_deleted(
     Note: This flushes but does NOT commit. The caller is responsible
     for committing at the request boundary.
     """
+    from app.modules.bw.bw_activation.models import clear_business_wall_mirror
     from app.signals import org_deactivated
 
     organisation.active = False
 
     # as a security, remove link to any remaining BW
-    organisation.bw_id = None
-    organisation.bw_active = None
+    clear_business_wall_mirror(organisation)
 
     organisation.deleted_at = now(LOCAL_TZ)
     db_session.merge(organisation)
@@ -309,7 +305,8 @@ def remove_user_organisation(user: User) -> str:
     _remove_user_profile_organisation(user)
     _mark_user_as_modified(user)
     db_session.merge(user)
-    return flush_session(db_session)
+    flush_session(db_session)
+    return ""
 
 
 def set_user_organisation_from_ids(user_id: int, org_id: int) -> str:
@@ -334,7 +331,8 @@ def set_user_organisation_from_ids(user_id: int, org_id: int) -> str:
     _mark_user_as_modified(user)
     db_session.merge(user)
     db_session.merge(organisation)
-    return flush_session(db_session)
+    flush_session(db_session)
+    return ""
 
 
 def toggle_org_active(org: Organisation) -> None:

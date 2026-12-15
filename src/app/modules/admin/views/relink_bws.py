@@ -17,7 +17,11 @@ from app.logging import warn
 from app.models.auth import User
 from app.models.organisation import Organisation
 from app.modules.admin import blueprint
-from app.modules.bw.bw_activation.models import BusinessWall, Partnership
+from app.modules.bw.bw_activation.models import (
+    BusinessWall,
+    Partnership,
+    clear_business_wall_mirror,
+)
 from app.modules.bw.bw_activation.models.role import RoleAssignment
 
 
@@ -130,9 +134,7 @@ def _cleanup_orphaned_bw_data(all_bw_ids: set[UUID]) -> dict[str, int]:
                 f"Clear BW link on org {org.id} ({org.name}): "
                 f"bw_id={org.bw_id} does not exist"
             )
-            org.bw_id = None
-            org.bw_active = None
-            org.bw_name = ""
+            clear_business_wall_mirror(org)
             stale_orgs += 1
 
     return {
@@ -171,15 +173,9 @@ def _relink_bws() -> dict[str, int]:
             fixed_bw_org += 1
 
         # Org -> BW
-        new_bw_name = bw.name or org.name or ""
-        if (
-            org.bw_id != bw.id
-            or org.bw_active != bw.bw_type
-            or org.bw_name != new_bw_name
-        ):
-            org.bw_id = bw.id
-            org.bw_active = bw.bw_type
-            org.bw_name = new_bw_name
+        mirror = (org.bw_id, org.bw_active, org.bw_name)
+        bw.mirror_on_organisation(org)
+        if (org.bw_id, org.bw_active, org.bw_name) != mirror:
             fixed_org_bw += 1
 
         # Owner -> Org
@@ -238,9 +234,7 @@ def _relink_bws() -> dict[str, int]:
                 f"Clear empty BW link on org {org.id} ({org.name}): "
                 f"bw_id={org.bw_id} is not an active BW"
             )
-            org.bw_id = None
-            org.bw_active = None
-            org.bw_name = ""
+            clear_business_wall_mirror(org)
             stale_orgs += 1
 
     # Clean users pointing to a non-active BW (prevents suspended BW owners

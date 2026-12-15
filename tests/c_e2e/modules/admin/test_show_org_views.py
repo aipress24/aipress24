@@ -310,6 +310,52 @@ class TestShowOrgActions:
         assert role.invitation_status == InvitationStatus.ACCEPTED.value
         assert new_member.organisation_id == org_with_bw.id
 
+    def test_change_bw_emails_reports_a_refused_member(
+        self,
+        admin_client: FlaskClient,
+        org_with_bw: Organisation,
+        db_session: Session,
+    ):
+        """A member the BW cannot take is named in a flash, and left alone."""
+        unique_id = uuid.uuid4().hex[:8]
+        other_org = Organisation(name=f"Other Org {unique_id}")
+        db_session.add(other_org)
+        db_session.flush()
+        other_owner = User(
+            email=f"other-owner-{unique_id}@test.com",
+            first_name="Other",
+            last_name="Owner",
+            active=True,
+        )
+        other_owner.organisation_id = other_org.id
+        db_session.add(other_owner)
+        db_session.flush()
+        db_session.add(
+            BusinessWall(
+                bw_type="media",
+                status=BWStatus.ACTIVE.value,
+                owner_id=other_owner.id,
+                payer_id=other_owner.id,
+                payer_is_owner=True,
+                organisation_id=other_org.id,
+            )
+        )
+        db_session.commit()
+
+        response = admin_client.post(
+            f"/admin/show_org/{org_with_bw.id}",
+            data={"action": "change_emails", "content": other_owner.email},
+        )
+
+        assert response.status_code == 200
+        with admin_client.session_transaction() as session:
+            flashes = session.get("_flashes", [])
+        assert [
+            category for category, message in flashes if other_owner.email in message
+        ] == ["error"]
+        db_session.refresh(other_owner)
+        assert other_owner.organisation_id == other_org.id
+
     def test_change_bw_invitations_emails(
         self,
         admin_client: FlaskClient,

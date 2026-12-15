@@ -93,7 +93,7 @@ Only `contenu` (the HTML body) is sanitized server-side (the model sanitizes it 
 
 Members manage their own keys in the preferences (`/preferences/api-keys`), under a fresh login: at most 10 active keys, each with a name, a lifetime of 30, 90 or 365 days, and any scope but `read:directory`. The member is told of each new key by email, may revoke all of them at once, and is reminded of them after a password change, which leaves keys valid. Administrators see and revoke every key at `/admin/api-keys`. Both pages live in `pages.py`, added to the preferences and admin blueprints because those modules may not import this one.
 
-The command line issues any token, `read:directory` included:
+The command line issues any token, `read:directory` included. Scopes must be named, and a token expires after 90 days unless `--expires-days` says otherwise:
 
 ```bash
 flask api-token issue --email editor@example.com \

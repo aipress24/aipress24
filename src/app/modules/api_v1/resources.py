@@ -10,10 +10,9 @@ detail lookup 404s on anything outside the public visibility gate (see
 
 from __future__ import annotations
 
-from typing import NoReturn
 from uuid import UUID
 
-from flask import g
+from flask import Response, g
 from flask.views import MethodView
 from flask_smorest import abort
 
@@ -23,6 +22,7 @@ from . import (
     answers as a,
     blp,
     business_walls as b,
+    json_error,
     profile as p,
     queries as q,
     writes as w,
@@ -121,8 +121,10 @@ def _require_write():
     return identity
 
 
-def _refuse(exc: w.WriteError) -> NoReturn:
-    abort(exc.status, message=exc.message, errors=exc.errors)
+@blp.errorhandler(w.WriteError)
+def _refuse(exc: w.WriteError) -> Response:
+    """Answer a refused write with the JSON error envelope."""
+    return json_error(exc.status, exc.message, exc.errors)
 
 
 def _collection(name: str, page: q.Page) -> dict:
@@ -357,10 +359,7 @@ class MyArticles(MethodView):
     def post(self, data: dict):
         """Create a newsroom article draft owned by the caller (journalists)."""
         user = _require_write()
-        try:
-            return w.create_article(user, data)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.create_article(user, data)
 
 
 @blp.route("/me/articles/<int:article_id>")
@@ -382,10 +381,7 @@ class MyArticle(MethodView):
         obj = q.get_my_article(user.id, article_id)
         if obj is None:
             abort(404, message="Article not found.")
-        try:
-            return w.update_article(user, obj, data)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.update_article(user, obj, data)
 
     @blp.response(204)
     def delete(self, article_id: int):
@@ -394,10 +390,7 @@ class MyArticle(MethodView):
         obj = q.get_my_article(user.id, article_id)
         if obj is None:
             abort(404, message="Article not found.")
-        try:
-            w.delete_article(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        w.delete_article(user, obj)
         return ""
 
 
@@ -410,10 +403,7 @@ class MyArticlePublish(MethodView):
         obj = q.get_my_article(user.id, article_id)
         if obj is None:
             abort(404, message="Article not found.")
-        try:
-            return w.publish_article(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.publish_article(user, obj)
 
 
 @blp.route("/me/articles/<int:article_id>/unpublish")
@@ -425,10 +415,7 @@ class MyArticleUnpublish(MethodView):
         obj = q.get_my_article(user.id, article_id)
         if obj is None:
             abort(404, message="Article not found.")
-        try:
-            return w.unpublish_article(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.unpublish_article(user, obj)
 
 
 @blp.route("/me/publishers")
@@ -439,10 +426,7 @@ class MyPublishers(MethodView):
         _require(Scope.READ_SELF)
         # Read by the Com'room predicates, as in `_require_write`.
         g.user = current_identity()
-        try:
-            return {"items": w.press_release_publishers(g.user)}
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return {"items": w.press_release_publishers(g.user)}
 
 
 @blp.route("/me/press-releases")
@@ -460,10 +444,7 @@ class MyPressReleases(MethodView):
     def post(self, data: dict):
         """Create a press release draft owned by the caller."""
         user = _require_write()
-        try:
-            return w.create_press_release(user, data)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.create_press_release(user, data)
 
 
 @blp.route("/me/press-releases/<int:press_release_id>")
@@ -485,10 +466,7 @@ class MyPressRelease(MethodView):
         obj = q.get_my_press_release(user.id, press_release_id)
         if obj is None:
             abort(404, message="Press release not found.")
-        try:
-            return w.update_press_release(user, obj, data)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.update_press_release(user, obj, data)
 
     @blp.response(204)
     def delete(self, press_release_id: int):
@@ -497,10 +475,7 @@ class MyPressRelease(MethodView):
         obj = q.get_my_press_release(user.id, press_release_id)
         if obj is None:
             abort(404, message="Press release not found.")
-        try:
-            w.delete_press_release(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        w.delete_press_release(user, obj)
         return ""
 
 
@@ -513,10 +488,7 @@ class MyPressReleasePublish(MethodView):
         obj = q.get_my_press_release(user.id, press_release_id)
         if obj is None:
             abort(404, message="Press release not found.")
-        try:
-            return w.publish_press_release(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.publish_press_release(user, obj)
 
 
 @blp.route("/me/press-releases/<int:press_release_id>/unpublish")
@@ -528,10 +500,7 @@ class MyPressReleaseUnpublish(MethodView):
         obj = q.get_my_press_release(user.id, press_release_id)
         if obj is None:
             abort(404, message="Press release not found.")
-        try:
-            return w.unpublish_press_release(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.unpublish_press_release(user, obj)
 
 
 @blp.route("/me/press-releases/<int:press_release_id>/images")
@@ -568,10 +537,7 @@ class MyPressReleaseImages(MethodView):
         obj = q.get_my_press_release(user.id, press_release_id)
         if obj is None:
             abort(404, message="Press release not found.")
-        try:
-            return w.add_press_release_image(user, obj, files["image"], **form)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.add_press_release_image(user, obj, files["image"], **form)
 
 
 @blp.route("/me/press-releases/<int:press_release_id>/images/<int:image_id>")
@@ -586,10 +552,7 @@ class MyPressReleaseImage(MethodView):
         image = obj.get_image(image_id)
         if image is None:
             abort(404, message="Image not found.")
-        try:
-            w.delete_press_release_image(user, obj, image)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        w.delete_press_release_image(user, obj, image)
         return ""
 
 
@@ -631,10 +594,7 @@ class MyProfile(MethodView):
     def get(self, args: dict):
         """Fetch the caller's professional profile, and what it may hold."""
         _require(Scope.READ_SELF)
-        try:
-            return p.profile_view(current_identity(), args.get("type"))
-        except w.WriteError as exc:
-            _refuse(exc)
+        return p.profile_view(current_identity(), args.get("type"))
 
     @blp.arguments(DryRunArgsSchema, location="query")
     @blp.arguments(MyProfileUpdateSchema)
@@ -642,10 +602,7 @@ class MyProfile(MethodView):
     def patch(self, args: dict, data: dict):
         """Change some answers; a moderator validates those to the main ones."""
         _require(Scope.WRITE_PROFILE)
-        try:
-            return p.update_profile(current_identity(), data, **args)
-        except w.WriteError as exc:
-            _refuse(exc)
+        return p.update_profile(current_identity(), data, **args)
 
 
 @blp.route("/me/business-walls")
@@ -664,10 +621,7 @@ class MyBusinessWalls(MethodView):
         _require(Scope.WRITE_BUSINESS_WALL)
         # Read by the creation of a Business Wall, as in `_require_write`.
         g.user = current_identity()
-        try:
-            wall = b.create_business_wall(g.user, data["bw_type"])
-        except w.WriteError as exc:
-            _refuse(exc)
+        wall = b.create_business_wall(g.user, data["bw_type"])
         return b.business_wall_view(wall)
 
 
@@ -686,10 +640,7 @@ class MyBusinessWall(MethodView):
         """Change some answers."""
         _require(Scope.WRITE_BUSINESS_WALL)
         wall = _my_business_wall(business_wall_id)
-        try:
-            return b.update_business_wall(wall, data["answers"], **args)
-        except w.WriteError as exc:
-            _refuse(exc)
+        return b.update_business_wall(wall, data["answers"], **args)
 
 
 @blp.route("/me/business-walls/<uuid:business_wall_id>/<any(logo, cover):picture>")
@@ -710,10 +661,7 @@ class MyBusinessWallPicture(MethodView):
         """Replace the logo or the cover."""
         _require(Scope.WRITE_BUSINESS_WALL)
         wall = _my_business_wall(business_wall_id)
-        try:
-            b.set_picture(wall, picture, files["image"], form.get("copyright"))
-        except w.WriteError as exc:
-            _refuse(exc)
+        b.set_picture(wall, picture, files["image"], form.get("copyright"))
         return b.business_wall_view(wall)
 
 
@@ -749,10 +697,7 @@ class MyPosts(MethodView):
     def post(self, files: dict, form: dict):
         """Post a message on the wall, with its images."""
         _require(Scope.WRITE_SOCIAL)
-        try:
-            return w.create_post(current_identity(), files["images"], **form)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.create_post(current_identity(), files["images"], **form)
 
 
 @blp.route("/me/posts/<int:post_id>")
@@ -795,10 +740,7 @@ class MyEvents(MethodView):
     def post(self, data: dict):
         """Create an event draft owned by the caller."""
         user = _require_write()
-        try:
-            return w.create_event(user, data)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.create_event(user, data)
 
 
 @blp.route("/me/events/<int:event_id>")
@@ -820,10 +762,7 @@ class MyEvent(MethodView):
         obj = q.get_my_event(user.id, event_id)
         if obj is None:
             abort(404, message="Event not found.")
-        try:
-            return w.update_event(user, obj, data)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.update_event(user, obj, data)
 
     @blp.response(204)
     def delete(self, event_id: int):
@@ -832,10 +771,7 @@ class MyEvent(MethodView):
         obj = q.get_my_event(user.id, event_id)
         if obj is None:
             abort(404, message="Event not found.")
-        try:
-            w.delete_event(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        w.delete_event(user, obj)
         return ""
 
 
@@ -848,10 +784,7 @@ class MyEventPublish(MethodView):
         obj = q.get_my_event(user.id, event_id)
         if obj is None:
             abort(404, message="Event not found.")
-        try:
-            return w.publish_event(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.publish_event(user, obj)
 
 
 @blp.route("/me/events/<int:event_id>/unpublish")
@@ -863,10 +796,7 @@ class MyEventUnpublish(MethodView):
         obj = q.get_my_event(user.id, event_id)
         if obj is None:
             abort(404, message="Event not found.")
-        try:
-            return w.unpublish_event(user, obj)
-        except w.WriteError as exc:
-            abort(exc.status, message=exc.message)
+        return w.unpublish_event(user, obj)
 
 
 @blp.route("/me/enquiry-notices")

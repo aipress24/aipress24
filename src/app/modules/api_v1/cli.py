@@ -15,6 +15,7 @@ import click
 from flask.cli import with_appcontext
 from flask_super.cli import group
 from rich import print
+from rich.markup import escape
 from sqlalchemy import select
 
 from app.flask.extensions import db
@@ -23,6 +24,8 @@ from app.models.auth import User
 from .models import ApiToken
 from .security import ALL_SCOPES, is_valid_scope
 from .tokens import issue_token, revoke_token
+
+DEFAULT_LIFETIME_DAYS = 90
 
 
 @group(short_help="Manage public API (/api/v1) access tokens")
@@ -35,17 +38,18 @@ def api_token() -> None:
 @click.option("--name", default="", help="Human-readable label for the token.")
 @click.option(
     "--scopes",
-    default=",".join(ALL_SCOPES),
+    required=True,
     help=f"Comma-separated scopes. Available: {', '.join(ALL_SCOPES)}.",
 )
 @click.option(
     "--expires-days",
-    type=int,
-    default=None,
-    help="Optional lifetime in days (default: no expiry).",
+    type=click.IntRange(min=1),
+    default=DEFAULT_LIFETIME_DAYS,
+    show_default=True,
+    help="Lifetime in days.",
 )
 @with_appcontext
-def issue(email: str, name: str, scopes: str, expires_days: int | None) -> None:
+def issue(email: str, name: str, scopes: str, expires_days: int) -> None:
     user = db.session.scalar(select(User).where(User.email == email))
     if user is None:
         msg = f"No user with email {email!r}."
@@ -63,15 +67,13 @@ def issue(email: str, name: str, scopes: str, expires_days: int | None) -> None:
         )
         raise click.ClickException(msg)
 
-    expires_at = (
-        datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
-    )
+    expires_at = datetime.now(UTC) + timedelta(days=expires_days)
     token, raw_token = issue_token(db.session, user, name, requested, expires_at)
     db.session.commit()
 
     print(f"[green]Issued token #{token.id}[/green] for [cyan]{email}[/cyan]")
     print(f"  scopes : {', '.join(requested)}")
-    print(f"  expires: {expires_at.isoformat() if expires_at else 'never'}")
+    print(f"  expires: {expires_at.isoformat()}")
     print(
         "\n[bold yellow]Copy this token now — it will not be shown again:[/bold yellow]"
     )
@@ -90,7 +92,7 @@ def list_tokens(email: str | None) -> None:
         print("[yellow]No tokens found.[/yellow]")
         return
     for token in tokens:
-        state = "revoked" if token.is_revoked() else "active"
+        state = _state(token)
         owner = token.user.email if token.user else f"user#{token.user_id}"
         # token.scopes is Mapped[list[str]]; pyrefly mis-types the instance
         # access as the descriptor, so join() looks like a bad overload.
@@ -98,9 +100,17 @@ def list_tokens(email: str | None) -> None:
         scopes = ", ".join(token.scopes or [])
         print(
             f"  #[cyan]{token.id}[/cyan] {token.token_prefix}… "
-            f"[{state}] {owner} :: {scopes} "
-            f":: {token.name or '(no name)'}"
+            f"{escape(f'[{state}]')} {escape(owner)} :: {scopes} "
+            f":: {escape(token.name or '(no name)')}"
         )
+
+
+def _state(token: ApiToken) -> str:
+    if token.is_revoked():
+        return "revoked"
+    if token.is_expired():
+        return "expired"
+    return "active"
 
 
 @api_token.command(short_help="Revoke a token by id")
