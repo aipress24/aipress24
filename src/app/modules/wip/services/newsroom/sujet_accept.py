@@ -33,8 +33,6 @@ from app.modules.wip.redac_chef import is_redac_chef_of_org
 from app.services.notifications import NotificationService
 
 if TYPE_CHECKING:
-    from sqlalchemy.engine import CursorResult
-
     from app.models.auth import User
 
 
@@ -233,7 +231,7 @@ def _move_out_of_public(sujet: Sujet, status: PublicationStatus) -> None:
         .values(status=status)
         .execution_options(synchronize_session=False)
     )
-    if cast("CursorResult", result).rowcount != 1:
+    if cast(sa.CursorResult, result).rowcount != 1:
         msg = f"Cannot decide on sujet {sujet.id}: not in PUBLIC status any more"
         raise ValueError(msg)
     db.session.expire(sujet, ["status"])
