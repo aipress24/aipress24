@@ -537,6 +537,7 @@ class TestStage3PaidRoutes:
         finalisation surface — hence the source-grep guard that expected
         the branch in two places was retired for this state assertion."""
         draft = BusinessWall(
+            name="Draft Wall",
             bw_type="media",
             status=BWStatus.DRAFT.value,
             is_free=True,
@@ -571,6 +572,7 @@ class TestStage3PaidRoutes:
         assert refreshed.status == BWStatus.ACTIVE.value
         db_session.refresh(test_org)
         assert test_org.bw_id == draft.id
+        assert test_org.bw_name == "Draft Wall"
 
     def test_set_pricing_without_cgv_redirects(
         self,
@@ -863,7 +865,7 @@ class TestDashboardRoutes:
         assert response.headers.get("Location", "") == "/wire/tab/wall"
         db_session.expire_all()
         refreshed = db_session.get(BusinessWall, test_business_wall.id)
-        assert refreshed.status == BWStatus.SUSPENDED.value
+        assert refreshed.status == BWStatus.CANCELLED.value
         db_session.refresh(test_org)
         assert test_org.bw_id is None
 

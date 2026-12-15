@@ -289,11 +289,7 @@ def _create_bw_record(session: MutableMapping, *, want_free: bool) -> bool:
         auto_commit=False,
     )
 
-    if org:
-        org.bw_active = business_wall.bw_type
-        org.bw_id = business_wall.id
-        # Keep org.bw_name in sync with the BW name.
-        org.bw_name = business_wall.name or org.name or ""
+    business_wall.mirror_on_organisation(org)
 
     # commit do not happen in the utility fonction
     return True

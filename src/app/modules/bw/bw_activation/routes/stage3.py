@@ -31,7 +31,10 @@ from app.flask.extensions import db
 from app.logging import report_failure, warn
 from app.modules.admin.org_email_utils import change_members_emails
 from app.modules.bw.bw_activation import bp
-from app.modules.bw.bw_activation.activate_bw import activate_bw_from_checkout
+from app.modules.bw.bw_activation.activate_bw import (
+    PAID_CHECKOUT_STATUSES,
+    activate_bw_from_checkout,
+)
 from app.modules.bw.bw_activation.bw_creation import (
     create_new_free_bw_record,
     create_new_paid_bw_record,
@@ -66,6 +69,7 @@ from app.services.stripe.product import resolve_product_price
 from app.services.stripe.utils import (
     attr_or_item_getter,
     get_stripe_public_key,
+    is_missing_in_this_mode,
     load_stripe_api_key,
 )
 from app.services.taxonomies import get_full_taxonomy
@@ -360,62 +364,17 @@ def _calculate_price_total(price: Any, quantity: int) -> int | None:
     return None
 
 
-def _preview_checkout_amount(
-    draft_bw: Any,
-    bw_type: str,
-    price_id: str,
-    quantity: int,
-) -> int | None:
-    """Create a temporaty Checkout Session to ask Stripe for the exact
-    'amount_total' of a subscription with the given price/quantity.
+def _tiered_price_with_tiers(price_id: str) -> Any | None:
+    """The price with its `tiers`, which Stripe only returns when asked.
 
-    Used as a fallback when the Price object does not expose its 'tiers',
-    for example in the current Price of BW4PR.
-
-    The created session is never shown to the user and expires
-    unused in one day.
+    The amount is decoration: the Checkout page is authoritative on what
+    gets charged, so a failed read shows no amount rather than blocking
+    the purchase.
     """
-    base_success_url = url_for(
-        "bw_activation.payment_success",
-        bw_type=bw_type,
-        _external=True,
-    )
-    success_url = f"{base_success_url}?session_id={{CHECKOUT_SESSION_ID}}"
-    cancel_url = url_for(
-        "bw_activation.payment_cancel",
-        bw_type=bw_type,
-        _external=True,
-    )
-    checkout_kwargs: dict[str, Any] = {
-        "mode": "subscription",
-        "line_items": [{"price": price_id, "quantity": quantity}],
-        "success_url": success_url,
-        "cancel_url": cancel_url,
-        "client_reference_id": str(draft_bw.id),
-        "metadata": _build_checkout_metadata(draft_bw.id, bw_type, g.user.id),
-        "automatic_tax": {"enabled": True},
-    }
-    org = draft_bw.get_organisation()
-    if org:
-        customer_id = org.stripe_customer_id
-    else:
-        customer_id = None
-    payer_email = _resolve_payer_email(draft_bw, g.user.email)
-    checkout_kwargs.update(
-        _resolve_stripe_customer_kwargs_for_payer(customer_id, payer_email)
-    )
     try:
-        preview_session = _create_stripe_checkout_session(
-            checkout_kwargs, org, payer_email
-        )
-        return preview_session.amount_subtotal
-    except stripe.StripeError as exc:
-        # The preview is decoration: the Checkout page is authoritative
-        # on what gets charged, so a failed preview shows no amount
-        # rather than blocking the purchase. `StripeError`, not
-        # `Exception` — a `BuildError` or a bad kwarg here is our bug
-        # and should surface.
-        warn(f"Preview checkout session failed: {exc}")
+        return stripe.Price.retrieve(price_id, expand=["tiers"])
+    except StripeError as exc:
+        warn(f"Price.retrieve({price_id}, expand=tiers) failed: {exc}")
         return None
 
 
@@ -462,15 +421,9 @@ def _resolve_payer_email(draft_bw: Any, fallback_email: str | None) -> str | Non
 def _resolve_stripe_customer_kwargs_for_payer(
     customer_id: str | None, payer_email: str | None
 ) -> dict[str, str]:
-    """Resolve Stripe customer kwargs so checkout prefills the payer email."""
-    if customer_id and payer_email:
-        try:
-            customer = stripe.Customer.retrieve(customer_id)
-            if customer and getattr(customer, "email", None) == payer_email:
-                return {"customer": customer_id}
-        except InvalidRequestError:
-            pass
-    return _resolve_stripe_customer_kwargs(None, payer_email)
+    """Reuse the organisation's Stripe Customer whoever pays (Customer =
+    Organisation); prefill the payer email only when there is none yet."""
+    return _resolve_stripe_customer_kwargs(customer_id, payer_email)
 
 
 def _add_billing_collection(checkout_kwargs: dict[str, Any]) -> None:
@@ -516,15 +469,15 @@ def _create_stripe_checkout_session(
         err_msg = str(exc)
         warn(f"Stripe Session.create InvalidRequestError: {err_msg}")
 
-        # Recovery 1: Invalid / deleted / stale customer ID
-        if "customer" in checkout_kwargs:
+        # Recovery 1: the stored customer no longer exists in this mode.
+        # The caller commits the cleared id.
+        if "customer" in checkout_kwargs and is_missing_in_this_mode(exc, "customer"):
             if organisation and getattr(organisation, "stripe_customer_id", None):
                 warn(
                     f"Stored Stripe customer {organisation.stripe_customer_id} failed ({err_msg}), "
                     "clearing and creating a new customer at checkout."
                 )
                 organisation.stripe_customer_id = None
-                db.session.commit()
             retry_kwargs = _checkout_kwargs_without_customer(
                 checkout_kwargs, user_email
             )
@@ -719,7 +672,8 @@ def checkout(bw_type: str):
             "danger",
         )
         return redirect(url_for("bw_activation.payment", bw_type=bw_type))
-    # warn(f"BW checkout Session.create succeeded: url={checkout_session.url}")
+    # Persists a customer id the session creation found stale.
+    db.session.commit()
     return redirect(checkout_session.url, code=303)
 
 
@@ -744,7 +698,7 @@ def _activate_bw_from_checkout_session(
         return None
     if get("status") != "complete":
         return None
-    if get("payment_status") not in ("paid", "no_payment_required"):
+    if get("payment_status") not in PAID_CHECKOUT_STATUSES:
         return None
 
     metadata = get("metadata") or {}
@@ -864,12 +818,9 @@ def _payment_live_enabled(bw_type: str, ctx: dict[str, Any]):
 
     price_total = _calculate_price_total(default_price, checkout_quantity)
 
-    # If the Price object doesn't expose its tiers (observed with some
-    # Stripe API versions / account configs), ask Stripe directly for the
-    # amount by creating a throw-away Checkout Session.
     if price_total is None and _billing_scheme == "tiered" and price_id:
-        price_total = _preview_checkout_amount(
-            draft_bw, bw_type, price_id, checkout_quantity
+        price_total = _calculate_price_total(
+            _tiered_price_with_tiers(price_id), checkout_quantity
         )
 
     ctx.update(
@@ -1013,11 +964,7 @@ def confirmation_paid():
         # gate on /wip/opportunities/ stops blocking.
         if _should_finalise_draft(existing):
             existing.status = BWStatus.ACTIVE.value
-            # Link organisation to BW
-            org = existing.get_organisation()
-            if org:
-                org.bw_id = existing.id
-                org.bw_active = existing.bw_type
+            existing.mirror_on_organisation()
             ensure_bw_owner_role(existing)
             db.session.commit()
         fill_session(existing)

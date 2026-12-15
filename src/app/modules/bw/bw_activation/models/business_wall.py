@@ -209,6 +209,22 @@ class BusinessWall(UUIDAuditBase):
         stmt = select(Organisation).where(Organisation.id == self.organisation_id)
         return session.execute(stmt).scalar_one_or_none()
 
+    def mirror_on_organisation(self, org: Organisation | None = None) -> None:
+        """Copy this wall onto `org` (by default its own organisation).
+
+        An organisation mirrors its ACTIVE wall only: once the wall is in
+        any other status, the organisation that points at it is unlinked.
+        """
+        org = org or self.get_organisation()
+        if org is None:
+            return
+        if self.status == BWStatus.ACTIVE.value:
+            org.bw_id = self.id
+            org.bw_active = self.bw_type
+            org.bw_name = self.name or org.name or ""
+        elif org.bw_id == self.id:
+            clear_business_wall_mirror(org)
+
     # Activation tracking
     activated_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
@@ -362,6 +378,13 @@ class BusinessWall(UUIDAuditBase):
         """Update positions after reordering."""
         for i, image in enumerate(self.sorted_bw_images):
             image.position = i
+
+
+def clear_business_wall_mirror(org: Organisation) -> None:
+    """Empty `org`'s copy of its Business Wall."""
+    org.bw_id = None
+    org.bw_active = None
+    org.bw_name = ""
 
 
 class BWImage(UUIDAuditBase):

@@ -133,8 +133,21 @@ def fill_session(current_bw: BusinessWall) -> None:
     _remember_selected_bw(current_bw.id)
 
 
+#: Funnel keys that only describe the BW being dropped: removed outright.
+_DROPPED_KEYS = (
+    "bw_employee_count",
+    "cgv_accepted",
+    "missions",
+    "payer_email",
+    "payer_is_owner",
+    "subscription_change_success",
+)
+
+
 def clear_bw_session() -> None:
     """Clear session BW information when cancelling subscription."""
+    for key in _DROPPED_KEYS:
+        session.pop(key, None)
     session.update(_CLEARED_STATE)
     _remember_selected_bw(None)
 

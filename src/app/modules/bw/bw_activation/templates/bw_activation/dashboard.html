@@ -263,15 +263,32 @@
                     </form>
                 </div>
 
-                <!-- Résiliation immédiate de l'abonnement -->
+                {% set sub = current_bw.subscription %}
+                <!-- Résiliation de l'abonnement, en fin de période payée -->
                 <div
                     class="border border-gray-300 p-6 rounded-lg hover:shadow-md hover:border-slate-500 transition"
                 >
                     <h2 class="text-xl font-semibold text-gray-800 mb-3">
                         Résilier mon abonnement
                     </h2>
+                    {% if sub.cancelled_at %}
                     <p class="text-sm text-gray-600 mb-4">
-                        Résiliation immédiate de l'abonnement.
+                        Abonnement résilié.
+                        {% if sub.expires_at %}
+                        Votre Business Wall reste actif jusqu'au
+                        {{ sub.expires_at.strftime('%d/%m/%Y') }}.
+                        {% endif %}
+                        Pour reprendre l'abonnement, passez par votre
+                        compte Stripe.
+                    </p>
+                    {% else %}
+                    <p class="text-sm text-gray-600 mb-4">
+                        {% if sub.expires_at %}
+                        Prochain renouvellement le
+                        {{ sub.expires_at.strftime('%d/%m/%Y') }}.
+                        {% endif %}
+                        La résiliation prend effet à la fin de la période
+                        déjà payée.
                     </p>
                     <button
                         type="button"
@@ -281,6 +298,7 @@
                     >
                         Résilier l'abonnement
                     </button>
+                    {% endif %}
                 </div>
 
                 <!-- Modal de confirmation de résiliation -->
@@ -313,9 +331,10 @@
                                     Confirmer la résiliation
                                 </h3>
                                 <p class="text-sm text-gray-500 mb-4">
-                                    Cette action résilie immédiatement votre
-                                    abonnement et désactive votre Business Wall.
-                                    Elle est irréversible.
+                                    Votre abonnement ne sera pas renouvelé.
+                                    Votre Business Wall reste actif jusqu'à la
+                                    fin de la période déjà payée, puis il est
+                                    désactivé.
                                 </p>
                                 <form
                                     method="POST"

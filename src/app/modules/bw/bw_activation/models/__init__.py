@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from .business_wall import BusinessWall, BWImage
+from .business_wall import BusinessWall, BWImage, clear_business_wall_mirror
 from .content import BWContent
 from .partnership import Partnership, PartnershipStatus
 from .repositories import (
@@ -43,6 +43,7 @@ __all__ = [
     "RoleAssignment",
     "RolePermission",
     "Subscription",
+    "clear_business_wall_mirror",
     # Repositories
     "BusinessWallRepository",
     "SubscriptionRepository",

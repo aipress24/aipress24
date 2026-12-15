@@ -102,6 +102,26 @@ class BWPaymentFailedMail(EmailTemplate):
 
 
 @dataclass(kw_only=True)
+class BWTrialEndingMail(EmailTemplate):
+    """
+    Reminder to a BW owner that the subscription's trial ends soon, after
+    which the first invoice is charged.
+
+    Args:
+        - sender (str): "contact@aipress24.com".
+        - recipient (str): BW owner's email.
+        - sender_mail (str): "contact@aipress24.com" (informative).
+        - bw_name (str): name of the Business Wall on trial.
+        - trial_end (str): end date of the trial, as DD/MM/YYYY.
+    """
+
+    subject: str = "[Aipress24] Fin de la période d'essai de votre Business Wall"
+    template_html: str = "bw_trial_ending.j2"
+    bw_name: str
+    trial_end: str
+
+
+@dataclass(kw_only=True)
 class BWPartnershipRevokedMail(EmailTemplate):
     """
     Notify a PR Agency owner that one of their clients has revoked the

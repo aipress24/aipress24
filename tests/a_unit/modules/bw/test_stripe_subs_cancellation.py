@@ -100,3 +100,17 @@ def test_no_api_key_reports_success_without_calling_stripe(monkeypatch, app) -> 
         _with_stripe(monkeypatch, app, double, api_key=None)
         assert cancel_stripe_subscription("sub_live_4") is True
     assert double.cancelled == []
+
+
+def test_a_wrong_mode_key_reports_failure(monkeypatch, app) -> None:
+    """Stripe answers "No such subscription" to a key of the other mode
+    too; that subscription is still running in its own mode."""
+    error = stripe.InvalidRequestError(
+        "No such subscription: 'sub_live_5'; a similar object exists in live "
+        "mode, but a test mode key was used to make this request.",
+        param="id",
+    )
+    double = _RecordingStripeSubscription(raises=error)
+    with app.test_request_context():
+        _with_stripe(monkeypatch, app, double)
+        assert cancel_stripe_subscription("sub_live_5") is False

@@ -553,26 +553,22 @@ class InvitationsView(MethodView):
             bw_id = organisation.bw_id
 
         if bw_id:
-            existing_role = db.session.scalar(
+            # Membership is the blank-role assignment. Role invitations
+            # keep the answer the user gave on their own page.
+            membership = db.session.scalar(
                 select(RoleAssignment).where(
                     RoleAssignment.business_wall_id == bw_id,
                     RoleAssignment.user_id == user.id,
+                    RoleAssignment.role_type == "",
                 )
             )
-            # ensure a RoleAssignment for new members
-            if existing_role is None:
-                db.session.add(
-                    RoleAssignment(
-                        business_wall_id=bw_id,
-                        user_id=user.id,
-                        role_type="",
-                        invitation_status=InvitationStatus.ACCEPTED.value,
-                        accepted_at=datetime.now(UTC),
-                    )
+            if membership is None:
+                membership = RoleAssignment(
+                    business_wall_id=bw_id, user_id=user.id, role_type=""
                 )
-            else:
-                existing_role.invitation_status = InvitationStatus.ACCEPTED.value
-                existing_role.accepted_at = datetime.now(UTC)
+                db.session.add(membership)
+            membership.invitation_status = InvitationStatus.ACCEPTED.value
+            membership.accepted_at = datetime.now(UTC)
 
         # Bug 0240: consume the invitation(s) once the user has joined —
         # a leftover org_invitations row kept re-offering « Rejoindre »

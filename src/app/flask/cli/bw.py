@@ -63,9 +63,10 @@ def suspend_overdue(grace_days: int) -> None:
         if not is_overdue(sub.status, sub.past_due_since, now, grace_days):
             continue
         business_wall = sub.business_wall
-        if business_wall is None or business_wall.status == BWStatus.SUSPENDED.value:
+        if business_wall is None or business_wall.status != BWStatus.ACTIVE.value:
             continue
         business_wall.status = BWStatus.SUSPENDED.value
+        business_wall.mirror_on_organisation()
         suspended += 1
         logger.info(
             f"BW {business_wall.id} suspended "
@@ -92,7 +93,11 @@ def reopen(bw_ids: tuple[str, ...], apply: bool) -> None:
     stmt = (
         select(BusinessWall)
         .join(Subscription, Subscription.business_wall_id == BusinessWall.id)
-        .where(BusinessWall.status == BWStatus.SUSPENDED.value)
+        .where(
+            BusinessWall.status.in_(
+                {BWStatus.CANCELLED.value, BWStatus.SUSPENDED.value}
+            )
+        )
         .where(Subscription.status == SubscriptionStatus.CANCELLED.value)
         .order_by(BusinessWall.created_at.desc())
     )

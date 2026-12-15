@@ -14,6 +14,18 @@ from flask import Flask, current_app
 from app.services.stripe._client import StripeClient, default_client
 
 
+def is_missing_in_this_mode(exc: stripe.InvalidRequestError, kind: str) -> bool:
+    """True when Stripe refused because the `kind` object ("customer",
+    "subscription") does not exist.
+
+    Stripe words a key of the other mode (test vs live) the same way and
+    adds "a similar object exists in live mode": that object does exist,
+    so it is not missing.
+    """
+    message = str(exc)
+    return f"No such {kind}" in message and "similar object exists" not in message
+
+
 def check_stripe_secret_key(app: Flask) -> bool:
     if not app.config.get("STRIPE_SECRET_KEY"):
         return False

@@ -666,14 +666,7 @@ def get_manageable_business_walls_for_user(user: User) -> list[BusinessWall]:
     # client selector). The user's agency may own several BWs (historical
     # clutter / brand variants), so union across all of them.
     if is_pr_agency(user.organisation):
-        agency_bw_id_strs = [
-            str(bw_id)
-            for bw_id in db.session.execute(
-                select(BusinessWall.id).where(
-                    BusinessWall.organisation_id == user.organisation_id
-                )
-            ).scalars()
-        ]
+        agency_bw_id_strs = _active_bw_id_strs(user.organisation_id)
         if agency_bw_id_strs:
             stmt_partnerships = select(Partnership.business_wall_id).where(
                 Partnership.partner_bw_id.in_(agency_bw_id_strs),
@@ -697,7 +690,8 @@ def get_manageable_business_walls_for_user(user: User) -> list[BusinessWall]:
 
 def is_pr_agency(org: Organisation | None) -> bool:
     """True when the organisation is a PR Agency — i.e. it owns a
-    Business Wall of type PR (non-draft, non-cancelled).
+    Business Wall of type PR that is ACTIVE: a lapsed agency wall carries
+    no mandate on its clients' walls.
 
     Single predicate encoding the rule « only PR Agencies may manage
     the Business Walls of other organisations » (bug 0239). It reads the
@@ -709,9 +703,31 @@ def is_pr_agency(org: Organisation | None) -> bool:
     stmt = select(BusinessWall.id).where(
         BusinessWall.organisation_id == org.id,
         BusinessWall.bw_type == BWType.PR.value,
-        BusinessWall.status.not_in({BWStatus.DRAFT.value, BWStatus.CANCELLED.value}),
+        BusinessWall.status == BWStatus.ACTIVE.value,
     )
     return db.session.execute(stmt).first() is not None
+
+
+def pr_manager_roles(user: User) -> tuple[str, ...]:
+    """The PR-manager roles that grant `user` anything on a client's wall.
+
+    BWPRe is the mandate a PR agency's members hold on its clients' walls:
+    it counts only while their organisation is an agency (`is_pr_agency`),
+    so it lapses with the agency's own wall and returns with it.
+    """
+    if is_pr_agency(user.organisation):
+        return (BWRoleType.BWPRI.value, BWRoleType.BWPRE.value)
+    return (BWRoleType.BWPRI.value,)
+
+
+def _active_bw_id_strs(org_id: int) -> list[str]:
+    """Ids, as `Partnership.partner_bw_id` strings, of the organisation's
+    ACTIVE Business Walls: the walls that can carry a partnership mandate."""
+    stmt = select(BusinessWall.id).where(
+        BusinessWall.organisation_id == org_id,
+        BusinessWall.status == BWStatus.ACTIVE.value,
+    )
+    return [str(bw_id) for bw_id in db.session.execute(stmt).scalars()]
 
 
 def user_has_pr_partnership_on_bw(user: User, bw: BusinessWall) -> bool:
@@ -723,17 +739,7 @@ def user_has_pr_partnership_on_bw(user: User, bw: BusinessWall) -> bool:
     if not org_id or org is None or not is_pr_agency(org):
         return False
 
-    agency_bw_id_strs = [
-        str(bw_id)
-        for bw_id in db.session.execute(
-            select(BusinessWall.id).where(
-                BusinessWall.organisation_id == org_id,
-                BusinessWall.status.not_in(
-                    {BWStatus.DRAFT.value, BWStatus.CANCELLED.value}
-                ),
-            )
-        ).scalars()
-    ]
+    agency_bw_id_strs = _active_bw_id_strs(org_id)
     if not agency_bw_id_strs:
         return False
 
@@ -775,25 +781,13 @@ def get_validated_client_orgs_for_user(user: User) -> list[Organisation]:
 
     session = db.session
 
-    # All BWs belonging to the user's organisation (agent side).
-    agency_bw_ids = list(
-        session.execute(
-            select(BusinessWall.id).where(
-                BusinessWall.organisation_id == user.organisation_id,
-                BusinessWall.status == BWStatus.ACTIVE.value,
-            )
-        ).scalars()
-    )
-    if not agency_bw_ids:
+    agency_bw_id_strs = _active_bw_id_strs(user.organisation_id)
+    if not agency_bw_id_strs:
         warn(
             f"get_validated_client_orgs_for_user: user {user.id} (org="
             f"{user.organisation_id}) has no BusinessWall on the agency side"
         )
         return []
-
-    # `Partnership.partner_bw_id` is a String column (no FK) holding a UUID
-    # string — compare as strings to avoid cross-dialect cast quirks.
-    agency_bw_id_strs = [str(bw_id) for bw_id in agency_bw_ids]
 
     stmt = (
         select(Organisation)
@@ -840,11 +834,7 @@ def publishable_org_ids(user: User) -> set[int]:
         .where(RoleAssignment.invitation_status == InvitationStatus.ACCEPTED.value)
         .where(
             RoleAssignment.role_type.in_(
-                (
-                    BWRoleType.BWPRI.value,
-                    BWRoleType.BWPRE.value,
-                    BWRoleType.BW_OWNER.value,
-                )
+                (*pr_manager_roles(user), BWRoleType.BW_OWNER.value)
             )
         )
     )

@@ -71,7 +71,7 @@ def test_reopens_a_bw_closed_with_its_subscription(fresh_db, app):
     listing = CliRunner().invoke(reopen, [])
     assert f"would reopen {bw.id}" in listing.output
     session.refresh(bw)
-    assert bw.status == BWStatus.SUSPENDED.value
+    assert bw.status == BWStatus.CANCELLED.value
 
     result = CliRunner().invoke(reopen, ["--apply"])
 
@@ -101,5 +101,5 @@ def test_keeps_closed_a_bw_whose_organisation_has_another(fresh_db, app):
     assert "0 BW(s) reopened" in result.output
     session.refresh(old_bw)
     session.refresh(org)
-    assert old_bw.status == BWStatus.SUSPENDED.value
+    assert old_bw.status == BWStatus.CANCELLED.value
     assert org.bw_id == new_bw.id

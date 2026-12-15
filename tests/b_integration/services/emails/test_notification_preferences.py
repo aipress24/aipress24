@@ -212,12 +212,12 @@ class TestEveryMailerIsClassified:
             and cls is not EmailTemplate
         ]
 
-        assert len(classes) == 33
+        assert len(classes) == 34
         for cls in classes:
             assert isinstance(cls.category, NotificationCategory), cls.__name__
 
     def test_and_the_split_is_the_one_the_spec_announces(self) -> None:
-        """Vingt-deux transactionnels, onze désactivables. Un email qui
+        """Vingt-trois transactionnels, onze désactivables. Un email qui
         change de camp doit passer par une mise à jour de la spec, pas
         par une inattention."""
         counts = Counter(
@@ -228,7 +228,7 @@ class TestEveryMailerIsClassified:
             and cls is not EmailTemplate
         )
 
-        assert counts[NotificationCategory.TRANSACTIONAL] == 22
+        assert counts[NotificationCategory.TRANSACTIONAL] == 23
         assert sum(counts.values()) - counts[NotificationCategory.TRANSACTIONAL] == 11
 
 

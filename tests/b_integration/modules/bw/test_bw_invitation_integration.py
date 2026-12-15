@@ -1102,6 +1102,24 @@ class TestInvitePrProviderIntegration:
 
         assert len(partnerships) == 1
 
+    def test_invite_pr_provider_refuses_a_wall_that_is_not_an_active_agency(
+        self,
+        app_context,
+        db_session: Session,
+        media_bw: BusinessWall,
+        pr_bw: BusinessWall,
+    ):
+        """Only the active PR walls the page offers may be invited."""
+        pr_bw.status = BWStatus.SUSPENDED.value
+        db_session.flush()
+
+        assert invite_pr_provider(media_bw, str(pr_bw.id)) is False
+        assert invite_pr_provider(media_bw, "not-a-uuid") is False
+        assert (
+            db_session.query(Partnership).filter_by(business_wall_id=media_bw.id).all()
+            == []
+        )
+
     def test_invite_pr_provider_mail_includes_client_name(
         self,
         app,

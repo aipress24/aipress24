@@ -177,6 +177,16 @@ class TestDashboard:
         assert granted["events"] is False
         assert granted["press_release"] is True
 
+    def test_edit_config_rename_updates_the_organisation(self, app: Flask, fresh_db):
+        data = create_bw_test_data(fresh_db)
+        client = make_authenticated_client(app, data["media_owner"])
+
+        response = client.post("/BW/edit-config", data={"name": "Renamed Wall"})
+
+        assert response.status_code == 302
+        fresh_db.session.expire_all()
+        assert data["media_org"].bw_name == "Renamed Wall"
+
     def test_edit_config_names_the_publishing_permissions(self, app: Flask, fresh_db):
         data = create_bw_test_data(fresh_db)
         client = make_authenticated_client(app, data["media_owner"])
