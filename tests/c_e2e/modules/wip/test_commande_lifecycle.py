@@ -363,6 +363,9 @@ class TestTheDestinataireOnlyReadsIt:
 
 
 class TestDirectCreation:
+    """Every journalist may place a commande directly: the application does
+    not filter who places one. The Newsroom tile is offered to some only."""
+
     def test_the_form_asks_for_the_destinataire(
         self, app: Flask, fresh_db, test_user: User
     ) -> None:
@@ -374,6 +377,18 @@ class TestDirectCreation:
         assert "/wip/commandes/new/" in index
         assert "Commande adressée à" in form
         assert 'name="destinataire_id"' in form
+
+    def test_a_journalist_without_the_tile_still_reaches_the_form(
+        self, app: Flask, fresh_db, test_user: User
+    ) -> None:
+        test_user.profile.profile_code = "PM_JR_INST"
+        fresh_db.session.commit()
+        client = make_authenticated_client(app, test_user)
+
+        form = client.get("/wip/commandes/new/")
+
+        assert form.headers.get("X-Access-Denied") is None
+        assert 'name="destinataire_id"' in form.get_data(as_text=True)
 
 
 class TestCommandesStepNav:

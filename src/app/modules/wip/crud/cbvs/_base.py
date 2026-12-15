@@ -486,31 +486,12 @@ class BaseWipView(FlaskView, abc.ABC):
         del model, mode
         return ""
 
-    def _update_model(self, form, model) -> None:
-        repo = self._get_repo()
-
-        if not model:
-            model = self.model_class()
-            model.owner = g.user
-            # FIXME
-            model.media = g.user.organisation
-            model.commanditaire_id = g.user.id
-
-        form.populate_obj(model)
-        self._post_update_model(model)
-
-        repo.add(model, auto_commit=True)
-
     @route("/<id>/delete", methods=["POST"])
     def delete(self, id):
         repo = self._get_repo()
         model = self._get_model(id)
 
-        owner_id = getattr(model, "owner_id", None)
-        user_id = getattr(g.user, "id", None)
-        if (
-            owner_id is not None and user_id is not None and owner_id != user_id
-        ) or model.owner != g.user:
+        if model.owner_id != g.user.id:
             flash(self.msg_delete_ko)
             return redirect(self._url_for("index"))
 

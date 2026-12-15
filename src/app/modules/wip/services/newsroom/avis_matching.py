@@ -21,9 +21,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from flask import current_app
 from sqlalchemy import func, select
 
+from app.flask.mail_debug import is_active
 from app.models.auth import User
 from app.modules.wip.models.newsroom.avis_notification_log import (
     AvisNotificationLog,
@@ -146,15 +146,11 @@ def partition_by_cap(
 def _mail_debug_active(config: Mapping[str, object] | None = None) -> bool:
     """True iff the mail-debug bypass flag is set.
 
-    The Flask app config is read by default — pass an explicit
+    Asks `app.flask.mail_debug.is_active` by default — pass an explicit
     `config` (any `Mapping`) to bypass the app context for unit tests.
-    Falls back to False when called outside an app context.
     """
     if config is None:
-        try:
-            config = current_app.config
-        except RuntimeError:
-            return False
+        return is_active()
     return bool(config.get("MAIL_DEBUG_ACTIVE"))
 
 

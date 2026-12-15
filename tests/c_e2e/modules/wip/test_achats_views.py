@@ -288,3 +288,14 @@ class TestAchatsView:
             "attachment; filename=achats_organisation_2026-08.ods"
         )
         assert response.data.startswith(b"PK")
+
+    @pytest.mark.parametrize("scope", ["user", "org"])
+    @pytest.mark.parametrize("month", ["garbage", "2026-13", "2026"])
+    def test_export_of_a_malformed_month_is_not_found(
+        self, logged_in_client: FlaskClient, scope: str, month: str
+    ):
+        """No spreadsheet for a month that does not exist, rather than an
+        empty one that reads as « nothing bought »."""
+        response = logged_in_client.get(f"/wip/achats/export/{scope}/{month}.ods")
+
+        assert response.status_code == 404

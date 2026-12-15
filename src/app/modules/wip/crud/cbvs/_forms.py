@@ -58,6 +58,9 @@ def country_and_city_field() -> CountrySelectField:
 
 
 class ArticleForm(Form):
+    # An article is published for its journalist's own organisation.
+    publishes_for_own_organisation = True
+
     # Group: headers
     titre = StringField("Titre", validators=[validators.InputRequired()])
     chapo = TextAreaField("Chapô")

@@ -7,6 +7,7 @@ organisation the user acts for, and refuses one they may not publish for."""
 
 from __future__ import annotations
 
+import importlib
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -17,6 +18,7 @@ from flask import g
 from app.enums import BWRoleType, BWStatus, InvitationStatus
 from app.models.auth import User
 from app.models.errors import BusinessRuleError
+from app.models.lifecycle import PublicationStatus
 from app.models.organisation import Organisation
 from app.modules.bw.bw_activation.models import BusinessWall, RoleAssignment
 from app.modules.wip.crud.cbvs._base import assign_publisher
@@ -101,3 +103,34 @@ class TestAssignPublisher:
         assert _assign(app, user, other_bw.organisation_id) == (
             other_bw.organisation_id
         )
+
+
+@pytest.mark.parametrize(
+    "view_path",
+    [
+        "app.modules.wip.crud.cbvs.sujets:SujetsWipView",
+        "app.modules.wip.crud.cbvs.communiques:CommuniquesWipView",
+        "app.modules.wip.crud.cbvs.events:EventsWipView",
+    ],
+)
+def test_every_room_refuses_a_stale_selected_business_wall(
+    app: Flask, db_session: Session, view_path: str
+) -> None:
+    """Saving a draft applies the same rule in every room: an
+    organisation the user may not publish for is refused at save."""
+    module_name, class_name = view_path.split(":")
+    view = getattr(importlib.import_module(module_name), class_name)()
+    user, _ = _mk_user_org_bw(db_session, "Former")
+    _, stranger_bw = _mk_user_org_bw(db_session, "Stranger")
+    user.selected_bw_id = stranger_bw.id
+    db_session.flush()
+    model = SimpleNamespace(
+        id=None, publisher_id=None, organiser_id=None, status=PublicationStatus.DRAFT
+    )
+
+    with app.test_request_context():
+        g.user = user
+        with pytest.raises(BusinessRuleError):
+            view._post_update_model(model)
+
+    assert model.publisher_id is None

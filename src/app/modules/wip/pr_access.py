@@ -24,6 +24,7 @@ from app.enums import BWRoleType, BWType, InvitationStatus, ProfileEnum, RoleEnu
 from app.modules.bw.bw_activation.models import PermissionType
 from app.modules.bw.bw_activation.user_utils import (
     get_selected_business_wall_for_user,
+    pr_manager_roles,
     user_has_pr_partnership_on_bw,
 )
 from app.services.roles import has_role
@@ -143,6 +144,38 @@ def user_can_author_articles(user: User) -> bool:
     return getattr(org, "bw_active", None) not in _NON_ARTICLE_BW_TYPES
 
 
+_COMMANDE_PROFILES: frozenset[str] = frozenset(
+    {
+        ProfileEnum.PM_DIR.name,
+        ProfileEnum.PM_DIR_INST.name,
+        ProfileEnum.PM_JR_CP_SAL.name,
+        ProfileEnum.PM_JR_PIG.name,
+        ProfileEnum.PM_JR_CP_ME.name,
+        ProfileEnum.PM_JR_ME.name,
+    }
+)
+
+
+def user_sees_commandes_tile(
+    user: User,
+    *,
+    bw_loader: BWLoader = get_selected_business_wall_for_user,
+) -> bool:
+    """True if the Newsroom shows `user` the Commandes tile.
+
+    The commande routes themselves stay open to every journalist: the
+    application does not filter who places a commande
+    (`notes/specs/cycle-sujet-commande.md`, §1).
+    """
+    if not user_can_access_newsroom(user):
+        return False
+    profile = getattr(user, "profile", None)
+    if getattr(profile, "profile_code", None) not in _COMMANDE_PROFILES:
+        return False
+    bw = bw_loader(user)
+    return bw is not None and bw.bw_type != BWType.UNION.value
+
+
 def user_is_acting_as_pr_manager(
     user: User,
     *,
@@ -164,14 +197,16 @@ def user_is_acting_as_pr_manager(
     if not bw:
         return False
 
-    return _bw_grants_pr_manager_role(bw, user.id) or user_has_pr_partnership_on_bw(
-        user, bw
-    )
+    return _bw_grants_pr_manager_role(
+        bw, user.id, pr_manager_roles(user)
+    ) or user_has_pr_partnership_on_bw(user, bw)
 
 
-def _bw_grants_pr_manager_role(bw, user_id) -> bool:
-    """Pure check: does the BW have an accepted PR-manager assignment for user_id?"""
-    pr_roles = (BWRoleType.BWPRI.value, BWRoleType.BWPRE.value)
+_PR_ROLES = (BWRoleType.BWPRI.value, BWRoleType.BWPRE.value)
+
+
+def _bw_grants_pr_manager_role(bw, user_id, pr_roles: Iterable[str]) -> bool:
+    """Pure check: does the BW have an accepted `pr_roles` assignment for user_id?"""
     accepted = InvitationStatus.ACCEPTED.value
     for assignment in bw.role_assignments:
         if (
@@ -201,21 +236,29 @@ def user_has_mission(
     if not bw:
         return False
 
-    if _bw_grants_mission(bw, user.id, mission):
+    lapsed = set(_PR_ROLES) - set(pr_manager_roles(user))
+    if _bw_grants_mission(bw, user.id, mission, ignored_roles=lapsed):
         return True
     return user_has_pr_partnership_on_bw(user, bw) and bool(
         (getattr(bw, "missions", None) or {}).get(mission.value, False)
     )
 
 
-def _bw_grants_mission(bw, user_id, mission: PermissionType) -> bool:
-    """Pure check: BW owners have all missions; otherwise check accepted assignments."""
+def _bw_grants_mission(
+    bw, user_id, mission: PermissionType, *, ignored_roles: Iterable[str] = ()
+) -> bool:
+    """Pure check: BW owners have all missions; otherwise check the accepted
+    assignments whose role is not in `ignored_roles`."""
     if bw.owner_id == user_id:
         return True
 
     accepted = InvitationStatus.ACCEPTED.value
     for assignment in bw.role_assignments:
-        if assignment.user_id == user_id and assignment.invitation_status == accepted:
+        if (
+            assignment.user_id == user_id
+            and assignment.invitation_status == accepted
+            and assignment.role_type not in ignored_roles
+        ):
             for perm in assignment.permissions:
                 if perm.permission_type == mission.value and perm.is_granted:
                     return True
@@ -237,7 +280,7 @@ def pr_manager_missing_mission(
     partnership (no PR-manager role) returns ``False`` (no mission required),
     matching the portal — where only a *delegated* PR manager is mission-gated.
     """
-    role_bws = [bw for bw in bws if _bw_grants_pr_manager_role(bw, user_id)]
+    role_bws = [bw for bw in bws if _bw_grants_pr_manager_role(bw, user_id, _PR_ROLES)]
     return bool(role_bws) and not any(
         _bw_grants_mission(bw, user_id, mission) for bw in role_bws
     )

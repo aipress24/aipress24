@@ -31,7 +31,6 @@ from app.models.lifecycle import PublicationStatus
 from app.modules.bw.bw_activation.models import PermissionType
 from app.modules.bw.bw_activation.user_utils import (
     can_user_publish_for,
-    get_selected_business_wall_for_user,
 )
 from app.modules.wip.models import (
     ComImage,
@@ -51,7 +50,7 @@ from app.modules.wip.services.pr_notifications import (
 from app.settings.constants import MAX_IMAGE_SIZE
 from app.signals import communique_published, communique_unpublished, communique_updated
 
-from ._base import BaseWipView
+from ._base import BaseWipView, assign_publisher
 from ._forms import CommuniqueForm
 from ._table import BaseTable
 
@@ -221,24 +220,7 @@ class CommuniquesWipView(BaseWipView):
         return ctx
 
     def _post_update_model(self, model: Communique) -> None:
-        # Validate publisher_id: if the user selected a client org they are
-        # not authorized to publish for, warn but DO NOT silently reset.
-        # The publish() step will enforce the auth and show an explicit error.
-        # Otherwise a draft saved before the partnership is active ends up
-        # attributed to the wrong org forever (should not happen very often).
-        if model.publisher_id and not can_user_publish_for(g.user, model.publisher_id):
-            warn(
-                f"Communique {model.id}: user {g.user.id} selected publisher_id="
-                f"{model.publisher_id} but can_user_publish_for is False. "
-                "Keeping the value so the user sees the error at publish time."
-            )
-        if not model.publisher_id:
-            if g.user.is_managing_another_bw:
-                bw = get_selected_business_wall_for_user(g.user)
-                if bw:
-                    model.publisher_id = bw.organisation_id
-            if not model.publisher_id and g.user.organisation_id:
-                model.publisher_id = g.user.organisation_id
+        assign_publisher(model)
 
         if not model.status:
             model.status = PublicationStatus.DRAFT
@@ -381,7 +363,6 @@ class CommuniquesWipView(BaseWipView):
         if len(image_bytes) >= MAX_IMAGE_SIZE:
             flash("L'image est trop volumineuse")
             return redirect(url_for("CommuniquesWipView:images", id=communique.id))
-        warn(image_filename, image_content_type, len(image_bytes))
         caption = request.form.get("caption", "").strip()
         copyright = request.form.get("copyright", "").strip()
 
@@ -427,14 +408,16 @@ class CommuniquesWipView(BaseWipView):
             raise NotFound
 
         communique.delete_image(image)
-        if image.content:
-            try:
-                image.content.delete()
-                warn(f"Success deleted file for ComImage {image_id}")
-            except Exception as e:
-                warn(f"Could not delete file {image_id}: {e}")
+        stored_file = image.content
         db.session.delete(image)
         db.session.commit()
+        # The row goes first: a file left behind is only wasted space,
+        # a row pointing at a deleted file is a broken image.
+        if stored_file:
+            try:
+                stored_file.delete()
+            except Exception as e:
+                warn(f"Could not delete file {image_id}: {e}")
 
         return redirect(url_for("CommuniquesWipView:images", id=communique_id))
 

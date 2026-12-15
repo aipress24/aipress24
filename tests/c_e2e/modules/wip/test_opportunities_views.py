@@ -47,6 +47,7 @@ from app.modules.wire.models import (
     PurchaseProduct,
     PurchaseStatus,
 )
+from app.services.notifications._models import Notification
 from tests.c_e2e.conftest import make_authenticated_client
 
 if TYPE_CHECKING:
@@ -1520,6 +1521,23 @@ class TestSuggestedColleagueReceivesTheAvis:
         html = colleague_client.get("/wip/opportunities?tab=avis").data.decode()
         assert "Test Enquête" in html
 
+    def test_the_colleague_link_names_a_real_host(
+        self,
+        app,
+        logged_in_client: FlaskClient,
+        test_contact: ContactAvisEnquete,
+        colleague: User,
+        active_bw,
+        db_session: Session,
+    ):
+        """With no SERVER_NAME configured, the link in the colleague's
+        bell falls back to the site's domain, never to "None"."""
+        assert app.config.get("SERVER_NAME") is None
+        self._suggest(logged_in_client, test_contact, colleague)
+
+        [notif] = db_session.query(Notification).filter_by(receiver_id=colleague.id)
+        assert notif.url.startswith("https://aipress24.com/wip/opportunities/")
+
 
 class TestOpportunitiesBreadcrumbLabel:
     """The breadcrumb read « Opportunités — Avis d'enquête (default) + 3
@@ -1537,3 +1555,62 @@ class TestOpportunitiesBreadcrumbLabel:
             crumbs = nav_tree.build_breadcrumbs("wip.opportunities", {})
 
         assert crumbs[-1].label == "Opportunités"
+
+
+class TestAnAnsweredInvitationIsClosed:
+    """The form is disabled once answered; the handler refuses a second
+    answer too, or a replayed POST would overwrite the first one."""
+
+    def test_a_second_answer_changes_nothing(
+        self,
+        logged_in_client: FlaskClient,
+        test_contact: ContactAvisEnquete,
+        active_bw,
+        db_session: Session,
+    ):
+        url = f"/wip/opportunities/{test_contact.id}"
+        logged_in_client.post(url, data={"reponse1": "oui", "contribution": "Yes"})
+
+        logged_in_client.post(
+            url, data={"reponse1": "non", "refusal_reason": "Changed my mind"}
+        )
+
+        db_session.refresh(test_contact)
+        assert test_contact.status == StatutAvis.ACCEPTE
+        assert test_contact.rdv_notes_expert == "Yes"
+
+
+class TestPressOfficerWithoutAccount:
+    """The press-officer address may come from the expert's profile and
+    belong to nobody on the platform. The answer is saved and the
+    journalist sees the address, but the platform cannot notify that
+    person: the expert is told so."""
+
+    def test_the_expert_is_told_their_press_officer_was_not_notified(
+        self,
+        logged_in_client: FlaskClient,
+        test_user: User,
+        test_contact: ContactAvisEnquete,
+        active_bw,
+        db_session: Session,
+    ):
+        test_user.profile.info_professionnelle = {
+            "email_relation_presse": "no-account-pr@example.com"
+        }
+        db_session.commit()
+
+        logged_in_client.post(
+            f"/wip/opportunities/{test_contact.id}",
+            data={
+                "reponse1": "oui_relation_presse",
+                "contribution": "Ask my PR",
+                "email_relation_presse": "no-account-pr@example.com",
+            },
+        )
+
+        db_session.refresh(test_contact)
+        assert test_contact.status == StatutAvis.ACCEPTE_RELATION_PRESSE
+        assert test_contact.email_relation_presse == "no-account-pr@example.com"
+        with logged_in_client.session_transaction() as sess:
+            messages = [message for _category, message in sess.get("_flashes", [])]
+        assert any("no-account-pr@example.com" in m for m in messages)

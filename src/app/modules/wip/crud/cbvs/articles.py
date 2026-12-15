@@ -32,29 +32,13 @@ from app.logging import warn
 from app.models.lifecycle import PublicationStatus
 from app.modules.wip.models import Article, ArticleRepository, Image, ImageRepository
 from app.modules.wip.pr_access import user_can_author_articles
+from app.modules.wip.services.pr_notifications import absolute_url_for
 from app.settings.constants import MAX_IMAGE_SIZE
 from app.signals import article_published, article_unpublished, article_updated
 
 from ._base import BaseWipView
 from ._forms import ArticleForm
 from ._table import BaseTable
-
-
-def _absolute_url_for(endpoint: str, **values) -> str:
-    """Build an absolute URL for outbound notifications.
-
-    Mirrors the sujet helper (`cbvs/sujets.py`) — duplicated to keep
-    the import direction clean (this module already imports from many
-    others ; pulling the helper would add a circular hop via sujet's
-    rédac chef plumbing).
-    """
-    from flask import current_app, url_for as _url_for
-
-    domain = str(current_app.config.get("SERVER_NAME") or "aipress24.com")
-    protocol = "http" if domain.startswith("127.") else "https"
-    path = _url_for(endpoint, **values)
-    return f"{protocol}://{domain}{path}"
-
 
 # Custom list template for articles: adds a discreet reminder banner
 # pointing to the cession-droits policy page, visible only for users
@@ -394,6 +378,7 @@ class ArticlesWipView(BaseWipView):
         if hasattr(model, "media_id"):
             model.media_id = int(model.media_id)
 
+        self._normalize_model_datetimes(model)
         self._post_update_model(model)
         repo.add(model, auto_commit=True)
 
@@ -463,7 +448,7 @@ class ArticlesWipView(BaseWipView):
             )
             post_id = article_post.id if article_post is not None else article.id
 
-            article_url = _absolute_url_for("wire.item", id=base62.encode(post_id))
+            article_url = absolute_url_for("wire.item", id=base62.encode(post_id))
             recipients = notify_avis_participants_of_justificatif(
                 article=article,
                 avis_enquete=avis,
@@ -574,7 +559,6 @@ class ArticlesWipView(BaseWipView):
         if len(image_bytes) >= MAX_IMAGE_SIZE:
             flash("L'image est trop volumineuse")
             return redirect(url_for("ArticlesWipView:images", id=article.id))
-        warn(image_filename, image_content_type, len(image_bytes))
         caption = request.form.get("caption", "").strip()
         copyright = request.form.get("copyright", "").strip()
 
@@ -620,15 +604,16 @@ class ArticlesWipView(BaseWipView):
             raise NotFound
 
         article.delete_image(image)
-        if image.content:
-            try:
-                image.content.delete()
-                warn(f"Success deleted file for Image {image_id}")
-            except Exception as e:
-                warn(f"Could not delete file {image_id}: {e}")
-
+        stored_file = image.content
         db.session.delete(image)
         db.session.commit()
+        # The row goes first: a file left behind is only wasted space,
+        # a row pointing at a deleted file is a broken image.
+        if stored_file:
+            try:
+                stored_file.delete()
+            except Exception as e:
+                warn(f"Could not delete file {image_id}: {e}")
 
         return redirect(url_for("ArticlesWipView:images", id=article_id))
 

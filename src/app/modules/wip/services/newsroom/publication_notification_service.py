@@ -6,8 +6,9 @@
 
 Called by the Newsroom views (mode A — from an existing avis
 d'enquête — and mode B — free-form recipient targeting). Creates the
-`NotificationPublication` + per-contact rows, posts the in-app
-notifications and sends one transactional email per recipient.
+`NotificationPublication` + per-contact rows and posts the in-app
+notifications; once the caller has committed, `send_mails` sends one
+transactional email per recipient.
 
 Policy decisions frozen by SF (2026-04-24) :
 
@@ -369,22 +370,35 @@ class PublicationNotificationService:
                 url=target_url,
             )
 
+        return notif, skipped
+
+    def send_mails(
+        self,
+        notif: NotificationPublication,
+        opportunities_url_builder: UrlBuilder = _NO_URL,
+    ) -> None:
+        """Mail each recipient of `notif`.
+
+        Call it once `notif` is committed: a mail must not announce a
+        notification the commit could still undo.
+        """
+        journalist = notif.owner
         bw_name = resolve_user_bw_name(journalist, fallback="")
-        for user in accepted_users:
+        target_url = opportunities_url_builder(notif)
+        for row in notif.contacts:
+            user = row.recipient
             if not user.email:
                 continue
             kwargs = build_mail_kwargs(
                 sender=journalist,
                 sender_bw_name=bw_name,
                 recipient=user,
-                article_title=article_title,
-                article_url=article_url,
-                message=message,
+                article_title=notif.article_title,
+                article_url=notif.article_url,
+                message=notif.message,
                 opportunities_url=target_url,
             )
             PublicationNotificationMail(**kwargs).send()
-
-        return notif, skipped
 
     def _recent_dups(self, article_url: str, recipient_ids: list[int]) -> set[int]:
         """Recipients already notified for the same URL within the window."""

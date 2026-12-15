@@ -18,7 +18,10 @@ from app.modules.bw.bw_activation.user_utils import (
     get_selected_business_wall_for_user,
 )
 from app.modules.wip import blueprint
-from app.modules.wip.pr_access import user_can_access_newsroom
+from app.modules.wip.pr_access import (
+    user_can_access_newsroom,
+    user_sees_commandes_tile,
+)
 
 from ._common import (
     count_owned_non_deleted,
@@ -38,15 +41,6 @@ ALLOW_NEWSROOM_ARTICLE: set[ProfileEnum] = {
 ALLOW_NEWSROOM_EDITORIAL: set[ProfileEnum] = ALLOW_NEWSROOM_ARTICLE | {
     ProfileEnum.PM_DIR_INST,
     ProfileEnum.PM_JR_INST,
-}
-
-ALLOW_NEWSROOM_COMMAND: set[ProfileEnum] = {
-    ProfileEnum.PM_DIR,
-    ProfileEnum.PM_DIR_INST,
-    ProfileEnum.PM_JR_CP_SAL,
-    ProfileEnum.PM_JR_PIG,
-    ProfileEnum.PM_JR_CP_ME,
-    ProfileEnum.PM_JR_ME,
 }
 
 
@@ -136,7 +130,6 @@ def _allowed_redaction_items(items: list[dict[str, Any]]) -> list[dict[str, Any]
     """
     allow_article = _check_article_creation_by_journalist()
     allow_editorial = _check_editorial_by_journalist()
-    allow_commands = _check_command_creation_by_redac_chief()
     has_bw = _has_active_business_wall()
     has_article_bw = _has_active_article_business_wall()
     has_media_bw = _has_active_media_business_wall()
@@ -144,7 +137,7 @@ def _allowed_redaction_items(items: list[dict[str, Any]]) -> list[dict[str, Any]
     items = _filter_articles_items(items, [has_article_bw, allow_article])
     items = _filter_sujets_items(items, [has_media_bw, allow_editorial])
     items = _filter_avis_enquetes_items(items, [has_bw, allow_editorial])
-    items = _filter_commandes_items(items, [has_bw, allow_commands])
+    items = _filter_commandes_items(items, [user_sees_commandes_tile(g.user)])
     return items
 
 
@@ -192,16 +185,6 @@ def _check_editorial_by_journalist() -> bool:
     except KeyError:
         return False
     return profile_enum in ALLOW_NEWSROOM_EDITORIAL
-
-
-def _check_command_creation_by_redac_chief() -> bool:
-    """True if user is allowed to create commands."""
-    profile = g.user.profile
-    try:
-        profile_enum = ProfileEnum[profile.profile_code]
-    except KeyError:
-        return False
-    return profile_enum in ALLOW_NEWSROOM_COMMAND
 
 
 def _filter_articles_items(

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import pytest
+import sqlalchemy as sa
 from flask import g
 from svcs.flask import container
 
@@ -299,6 +300,39 @@ class TestSujetAcceptAction:
 
         with pytest.raises(ValueError, match="not PUBLIC|not in PUBLIC"):
             accept_sujet_as_commande(sujet, redac_chef)
+
+    def test_accept_refuses_a_sujet_accepted_meanwhile(
+        self,
+        db_session: scoped_session,
+        media_org: Organisation,
+        author_user: User,
+    ):
+        """Two acceptances racing on one sujet: the second one finds the
+        sujet no longer PUBLIC in the database, whatever its loaded copy
+        says, and creates no second commande."""
+        sujet = _make_sujet(db_session, media_id=media_org.id, owner_id=author_user.id)
+        sujet.publish()
+        redac_chef = User(email="rc-race@flounet.example", active=True)
+        redac_chef.profile = KYCProfile(profile_code="PM_DIR")
+        redac_chef.organisation = media_org
+        redac_chef.organisation_id = media_org.id
+        db_session.add(redac_chef)
+        db_session.flush()
+        db_session.execute(
+            sa.update(Sujet)
+            .where(Sujet.id == sujet.id)
+            .values(status=PublicationStatus.ACCEPTED)
+            .execution_options(synchronize_session=False)
+        )
+
+        with pytest.raises(ValueError, match="not in PUBLIC status"):
+            accept_sujet_as_commande(sujet, redac_chef)
+
+        db_session.flush()
+        commandes = db_session.scalars(
+            sa.select(Commande).where(Commande.destinataire_id == author_user.id)
+        ).all()
+        assert commandes == []
 
 
 class TestCommandeVisibility:

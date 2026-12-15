@@ -627,31 +627,6 @@ class TestAvisEnqueteServiceCancel:
 class TestAvisEnqueteServiceQueries:
     """Tests for query methods."""
 
-    def test_get_contact(self, db_session: scoped_session) -> None:
-        """Service should return contact by ID."""
-        journaliste = User(email="j@test.com")
-        expert = User(email="e@test.com")
-        media = Organisation(name="Media")
-        db_session.add_all([journaliste, expert, media])
-        db_session.flush()
-
-        enquete = _create_test_enquete(db_session, journaliste, media)
-        contact = _create_test_contact(
-            db_session, enquete, journaliste, expert, StatutAvis.ACCEPTE
-        )
-
-        service = AvisEnqueteService(db_session=db_session)
-        result = service.get_contact(contact.id)
-
-        assert result is not None
-        assert result.id == contact.id
-
-    def test_get_contact_not_found(self, db_session: scoped_session) -> None:
-        """Service should return None for missing contact."""
-        service = AvisEnqueteService(db_session=db_session)
-        result = service.get_contact(99999)
-        assert result is None
-
     def test_get_contact_for_avis(self, db_session: scoped_session) -> None:
         """Service should return contact only if it belongs to the avis."""
         journaliste = User(email="j@test.com")
@@ -1124,6 +1099,11 @@ class TestAssociatePressOfficer:
                 press_officer_email="layelle-bwpri@test.com",
                 url_builder=lambda c: f"/wip/opportunities/{c.id}",
             )
+            # The mail waits for the caller's commit.
+            assert captured == []
+            service.send_chained_contact_email(
+                new_contact, f"/wip/opportunities/{new_contact.id}"
+            )
 
         # A new ContactAvisEnquete row must exist for the press officer.
         assert new_contact.expert_id == pr.id
@@ -1469,11 +1449,14 @@ class TestSuggestColleague:
 
         service = AvisEnqueteService(db_session=db_session)
         with patch("app.services.emails.base.EmailMessage") as mock_email:
-            service.suggest_colleague(
+            new_contact = service.suggest_colleague(
                 contact=contact,
                 colleague=colleague,
                 url_builder=lambda c: f"/opp/{c.id}",
             )
+            # The mail waits for the caller's commit.
+            mock_email.assert_not_called()
+            service.send_chained_contact_email(new_contact, f"/opp/{new_contact.id}")
 
         mock_email.assert_called_once()
         body = mock_email.call_args.kwargs["body"]

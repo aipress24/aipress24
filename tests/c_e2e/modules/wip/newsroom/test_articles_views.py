@@ -15,6 +15,7 @@ from app.enums import BWStatus
 from app.flask.routing import url_for
 from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
+from app.models.organisation import Organisation
 from app.modules.bw.bw_activation.models.business_wall import BusinessWall
 from app.modules.wip.models.newsroom.article import Article
 from tests.c_e2e.conftest import make_authenticated_client
@@ -22,8 +23,6 @@ from tests.c_e2e.conftest import make_authenticated_client
 if TYPE_CHECKING:
     from flask.testing import FlaskClient
     from sqlalchemy.orm import Session
-
-    from app.models.organisation import Organisation
 
 
 @pytest.fixture
@@ -289,6 +288,28 @@ class TestArticlesPublish:
 
         # Article should still be PUBLIC
         assert published_article.status == PublicationStatus.PUBLIC
+
+    def test_publish_is_for_the_authors_own_organisation(
+        self,
+        logged_in_client: FlaskClient,
+        db_session: Session,
+        test_article: Article,
+        test_user: User,
+    ):
+        """An article is published for its journalist's own organisation,
+        whatever organisation its draft names."""
+        other_org = Organisation(name="Another media")
+        db_session.add(other_org)
+        db_session.flush()
+        test_article.publisher_id = other_org.id
+        db_session.commit()
+
+        url = url_for("ArticlesWipView:publish", id=test_article.id)
+        logged_in_client.post(url, follow_redirects=False)
+
+        db_session.refresh(test_article)
+        assert test_article.status == PublicationStatus.PUBLIC
+        assert test_article.publisher_id == test_user.organisation_id
 
 
 class TestArticlesUnpublish:

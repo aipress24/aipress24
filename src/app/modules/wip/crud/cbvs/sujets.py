@@ -18,12 +18,11 @@ from werkzeug.exceptions import Forbidden
 from app.flask.extensions import db
 from app.flask.lib.templates import templated
 from app.flask.routing import url_for
-from app.logging import report_failure, warn
+from app.logging import report_failure
 from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
 from app.modules.bw.bw_activation.user_utils import (
     can_user_publish_for,
-    get_selected_business_wall_for_user,
 )
 from app.modules.wip.models import Sujet, SujetRepository
 from app.modules.wip.redac_chef import is_redac_chef_of_org, redac_chef_media_id
@@ -31,12 +30,13 @@ from app.modules.wip.services.newsroom.sujet_accept import (
     notify_author_of_sujet_refusal,
     refuse_sujet,
 )
+from app.modules.wip.services.pr_notifications import absolute_url_for
 from app.modules.wip.services.sujet_notifications import (
     notify_media_of_sujet_proposition,
 )
 from app.modules.wip.sujet_access import user_can_access_sujets
 
-from ._base import BaseWipView
+from ._base import BaseWipView, assign_publisher
 from ._forms import SujetForm
 from ._table import BaseDataSource, BaseTable, WipContentModel
 
@@ -162,6 +162,11 @@ class SujetsTable(BaseTable):
         chef receiving a PUBLIC sujet (= member of the target media's
         org). Acceptance materialises a Commande and notifies the author.
         """
+        current_user = getattr(g, "user", None)
+        user_id = getattr(current_user, "id", None)
+        user_org_id = getattr(current_user, "organisation_id", None)
+        is_owner = user_id is None or user_id == getattr(item, "owner_id", None)
+
         actions = [
             {"label": "Voir", "url": self.url_for(item)},
         ]
@@ -171,11 +176,6 @@ class SujetsTable(BaseTable):
             PublicationStatus.REJECTED,
         ):
             actions.append({"label": "Modifier", "url": self.url_for(item, "edit")})
-
-        current_user = getattr(g, "user", None)
-        user_id = getattr(current_user, "id", None)
-        user_org_id = getattr(current_user, "organisation_id", None)
-        is_owner = user_id is None or user_id == getattr(item, "owner_id", None)
 
         if item.status == PublicationStatus.DRAFT:
             actions.append(
@@ -259,6 +259,10 @@ class SujetsWipView(BaseWipView):
     msg_cannot_edit = "Ce sujet ne peut plus être modifié"
 
     def _can_edit(self, model: Sujet) -> bool:
+        """Whoever reaches a sujet edits it while it is open: its author,
+        and the rédac chef of the target media, who may reframe a received
+        sujet before accepting it (`notes/specs/cycle-sujet-commande.md`).
+        """
         return model.can_edit()
 
     def _can_access(self, model: Sujet) -> bool:
@@ -267,22 +271,7 @@ class SujetsWipView(BaseWipView):
         return model.is_visible_to(g.user.id, redac_chef_media_id(g.user))
 
     def _post_update_model(self, model: Sujet) -> None:
-        # Validate publisher_id: if the user selected a client org they are
-        # not authorized to publish for, warn but DO NOT silently reset.
-        # The publish() step will enforce the auth and show an explicit error.
-        if model.publisher_id and not can_user_publish_for(g.user, model.publisher_id):
-            warn(
-                f"Sujet {model.id}: user {g.user.id} selected publisher_id="
-                f"{model.publisher_id} but can_user_publish_for is False. "
-                "Keeping the value so the user sees the error at publish time."
-            )
-        if not model.publisher_id:
-            if g.user.is_managing_another_bw:
-                bw = get_selected_business_wall_for_user(g.user)
-                if bw:
-                    model.publisher_id = bw.organisation_id
-            if not model.publisher_id and g.user.organisation_id:
-                model.publisher_id = g.user.organisation_id
+        assign_publisher(model)
 
     def before_request(self, *_args, **_kwargs) -> Response | None:
         if resp := super().before_request(*_args, **_kwargs):
@@ -357,7 +346,7 @@ class SujetsWipView(BaseWipView):
                     author=g.user,
                     media_org=media_org,
                     sujet_title=sujet.titre,
-                    sujet_url=_absolute_url_for("SujetsWipView:get", id=sujet.id),
+                    sujet_url=absolute_url_for("SujetsWipView:get", id=sujet.id),
                 )
             except Exception as exc:  # never block the publish on a mail issue
                 report_failure(
@@ -420,22 +409,12 @@ class SujetsWipView(BaseWipView):
                 author=author,
                 refuser=g.user,
                 sujet_title=sujet.titre,
-                sujet_url=_absolute_url_for("SujetsWipView:get", id=sujet.id),
+                sujet_url=absolute_url_for("SujetsWipView:get", id=sujet.id),
             )
             # Persist the in-app cloche the notify helper added (Bug #0225).
             db.session.commit()
         flash("Sujet refusé : l'auteur a été notifié.")
         return redirect(self._url_for("index"))
-
-
-def _absolute_url_for(endpoint: str, **values) -> str:
-    """Build an absolute URL for the notification's link."""
-    from flask import current_app, url_for as _url_for
-
-    domain = str(current_app.config.get("SERVER_NAME") or "aipress24.com")
-    protocol = "http" if domain.startswith("127.") else "https"
-    path = _url_for(endpoint, **values)
-    return f"{protocol}://{domain}{path}"
 
 
 @register
