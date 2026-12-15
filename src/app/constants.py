@@ -98,6 +98,8 @@ EMAILS_LOG_STORAGE_CUTOFF = 90
 PARRAINAGE_MAX_EMAILS_PER_WEEK = 50
 PARRAINAGE_PERIOD_DAYS = 7
 
+# Do not display Avis Enquete ended for more than 3 months (in days)
+AVIS_ENQUETE_DISPLAY_LIMIT_DAYS = 90
 
 WEBHOOK_TEST_CUSTOMER_EMAIL = "admin-webhook-test@example.com"
 WEBHOOK_TEST_WAIT_TIMEOUT = 60

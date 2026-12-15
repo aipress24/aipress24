@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 from attr import frozen
@@ -27,6 +27,7 @@ from svcs.flask import container
 from werkzeug import Response
 from werkzeug.exceptions import Forbidden, NotFound
 
+from app.constants import AVIS_ENQUETE_DISPLAY_LIMIT_DAYS
 from app.flask.extensions import db
 from app.flask.lib.htmx import extract_fragment
 from app.flask.lib.nav import nav
@@ -83,13 +84,14 @@ def _count_avis_contacts(user: User) -> int:
 
 
 def _live_avis_contacts(user: User):
-    """The avis d'enquête sent to `user` whose investigation is not over."""
+    """The avis d'enquête sent to `user` not ended for more than `AVIS_ENQUETE_DISPLAY_LIMIT_DAYS`."""
+    cutoff = datetime.now(UTC) - timedelta(days=AVIS_ENQUETE_DISPLAY_LIMIT_DAYS)
     return (
         select(ContactAvisEnquete)
         .join(AvisEnquete, ContactAvisEnquete.avis_enquete_id == AvisEnquete.id)
         .where(
             ContactAvisEnquete.expert_id == user.id,
-            AvisEnquete.date_fin_enquete >= datetime.now(UTC),
+            AvisEnquete.date_fin_enquete >= cutoff,
         )
     )
 
