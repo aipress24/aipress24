@@ -319,3 +319,29 @@ class TestCreativeCommons:
         assert "buy_modal/consultation" not in html
         assert "buy_modal_gift" not in html
         assert "buy_modal/cession" not in html
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("get", "buy_modal/consultation"),
+        ("post", "buy/consultation"),
+        ("get", "buy_modal_gift"),
+        ("post", "buy_gift"),
+    ],
+)
+def test_an_article_that_is_not_public_is_not_on_sale(
+    app: Flask,
+    db_session: Session,
+    reader: User,
+    article: ArticlePost,
+    method: str,
+    path: str,
+):
+    article.status = PublicationStatus.DRAFT
+    db_session.commit()
+    client = make_authenticated_client(app, reader)
+
+    response = getattr(client, method)(f"/wire/{article.id}/{path}")
+
+    assert response.status_code == 404

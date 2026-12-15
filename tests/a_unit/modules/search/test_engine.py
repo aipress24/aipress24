@@ -193,21 +193,37 @@ class TestSearchEngineSqlStorage:
 
 
 class TestSearchEngineEdgeCases:
-    def test_reset_clears_all_docs(self, populated_engine: SearchEngine) -> None:
-        assert populated_engine.search("python")  # warm-up: there are docs
-        populated_engine.reset()
-        assert populated_engine.search("python") == []
-        assert populated_engine.doc_count() == 0
+    def test_replace_all_keeps_only_the_docs_given(self, engine: SearchEngine) -> None:
+        engine.upsert(_doc(type="article", pk=1, title="Kept", text="old body"))
+        engine.upsert(_doc(type="article", pk=2, title="Stale", text="stale body"))
 
-    def test_reset_keeps_schema_so_engine_still_usable(
-        self, populated_engine: SearchEngine
-    ) -> None:
-        populated_engine.reset()
-        populated_engine.upsert(
-            _doc(type="article", pk=999, title="post-reset", text="post-reset body")
+        engine.replace_all(
+            iter([_doc(type="article", pk=1, title="Kept", text="new body")])
         )
-        hits = populated_engine.search("post-reset")
-        assert [h["id"] for h in hits] == ["article:999"]
+
+        assert engine.doc_count() == 1
+        assert [h["id"] for h in engine.search("new")] == ["article:1"]
+        assert engine.search("stale") == []
+        assert engine.search("old") == []
+
+    def test_replace_all_leaves_the_index_alone_when_the_docs_fail(
+        self, engine: SearchEngine
+    ) -> None:
+        engine.upsert(_doc(type="article", pk=1, title="Kept", text="kept body"))
+
+        def failing_docs():
+            yield _doc(type="article", pk=3, title="Half", text="half body")
+            msg = "the database went away"
+            raise RuntimeError(msg)
+
+        with pytest.raises(RuntimeError):
+            engine.replace_all(failing_docs())
+
+        assert [h["id"] for h in engine.search("kept")] == ["article:1"]
+        assert engine.search("half") == []
+        # The writer was let go: the next one can take the lock.
+        engine.upsert(_doc(type="article", pk=4, title="Next", text="next body"))
+        assert engine.doc_count() == 2
 
     def test_overview_counts_each_group(self, populated_engine: SearchEngine) -> None:
         found = populated_engine.overview(

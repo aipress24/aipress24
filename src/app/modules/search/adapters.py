@@ -32,7 +32,8 @@ from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
 from app.models.organisation import Organisation
 from app.models.short_post import ShortPost
-from app.modules.biz.models import MarketplaceContent, MissionCategory, MissionOffer
+from app.modules.biz.models import MarketplaceContent, MissionOffer
+from app.modules.biz.services.mission_visibility import is_journalists_only
 from app.modules.events.models import EventPost
 from app.modules.wire.models import ArticlePost, PressReleasePost
 from app.services.tagging import get_tags
@@ -96,14 +97,8 @@ def _tags(obj: Any, *, loader: TagLoader = get_tags) -> str:
     """Comma-separated tag labels for the ``KEYWORD(commas=True)`` field.
 
     ``loader`` is dependency-injected for testability — defaults to the
-    real :func:`app.services.tagging.get_tags`, which hits the DB. The
-    try/except is the production safety net for the "no session" path
-    (e.g. an event fired during app bootstrap)."""
-    try:
-        applications = loader(obj)
-    except Exception:  # pragma: no cover  defensive
-        return ""
-    return _format_tags(applications)
+    real :func:`app.services.tagging.get_tags`, which hits the DB."""
+    return _format_tags(loader(obj))
 
 
 def _is_publicly_visible(obj: Any, expiry_attr: str) -> bool:
@@ -261,10 +256,7 @@ def _(obj: MarketplaceContent) -> bool:
 def _(obj: MissionOffer) -> bool:
     """Journalism missions stay out: they are for journalists only, and
     the index has no per-reader filter."""
-    return (
-        obj.status == PublicationStatus.PUBLIC
-        and obj.category != MissionCategory.JOURNALISME
-    )
+    return obj.status == PublicationStatus.PUBLIC and not is_journalists_only(obj)
 
 
 # ── User (members) ───────────────────────────────────────────────────

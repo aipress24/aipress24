@@ -15,7 +15,7 @@ from werkzeug.exceptions import BadRequest
 
 from app.flask.components.filterset import FilterSet
 from app.flask.sqla import get_multi
-from app.models.lifecycle import PublicationStatus
+from app.models.content.visibility import published_filters
 from app.modules.kyc.field_label import country_code_to_country_name
 from app.modules.wire.models import ArticlePost, PressReleasePost
 
@@ -230,9 +230,7 @@ class FilterBar:
         return self.get_filters_for_articles()
 
     def get_filters_for_articles(self) -> list[dict[str, Any]]:
-        stmt = sa.select(ArticlePost).where(
-            ArticlePost.status == PublicationStatus.PUBLIC
-        )
+        stmt = sa.select(ArticlePost).where(*published_filters(ArticlePost))
         articles = get_multi(ArticlePost, stmt)
 
         # Plus de filtre « Type de contenu » : `WIR-05` n'existait que
@@ -247,9 +245,7 @@ class FilterBar:
         # Ticket #0229 — communiqués carry the same secteur/rubrique/
         # genre/thématique fields as articles (NewsMetadataMixin), so the
         # COM tab gets the full FILTER_SPECS, not a geo-only subset.
-        stmt = sa.select(PressReleasePost).where(
-            PressReleasePost.status == PublicationStatus.PUBLIC
-        )
+        stmt = sa.select(PressReleasePost).where(*published_filters(PressReleasePost))
         press_releases = get_multi(PressReleasePost, stmt)
 
         filter_set = FilterSet(FILTER_SPECS)

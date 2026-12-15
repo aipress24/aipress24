@@ -32,7 +32,7 @@ from stripe import StripeError
 from werkzeug.exceptions import Forbidden, NotFound
 
 from app.flask.extensions import db
-from app.flask.sqla import get_obj
+from app.flask.sqla import get_public_obj
 from app.lib.base62 import base62
 from app.logging import warn
 from app.models.auth import User
@@ -130,8 +130,12 @@ _TAXO_GENRE_VALUES = {
 
 
 def _get_post_on_sale(post_id: str, product: PurchaseProduct) -> Post:
-    """The post `product` is bought on ; 404 when it is not for sale."""
-    post = get_obj(post_id, Post)
+    """The post `product` is bought on ; 404 when it is not for sale.
+
+    It is fetched as the article page fetches it: what a reader cannot
+    see, they cannot buy.
+    """
+    post = get_public_obj(post_id, Post)
     if not is_on_sale(post, product):
         raise NotFound
     return post
@@ -285,11 +289,9 @@ def buy(post_id: str, product: str):
             line_items=[{"price": price_id, "quantity": 1}],
             success_url=success_url,
             cancel_url=cancel_url,
-            metadata={
-                "purchase_id": str(purchase.id),
-                "post_id": str(post.id),
-                "product_type": product_type.value,
-            },
+            metadata=_build_checkout_metadata(
+                purchase_id=purchase.id, post_id=post.id, product=product_type
+            ),
             automatic_tax={"enabled": True},
             # Ticket #0214: pin card so Stripe doesn't auto-present Link,
             # whose SMS confirmation we can't deliver (no SMS backend).
@@ -374,23 +376,10 @@ def buy_gift(post_id: str):
     # - `beneficiary_email` (newline- or comma-separated, can repeat) —
     #   user form (textarea on the modal). Resolved here to user ids ;
     #   emails that don't match an `aut_user.email` row are dropped.
-    raw_ids = request.form.getlist("beneficiary_user_id")
-    candidate_ids: list[int] = []
-    seen: set[int] = set()
-    for raw in raw_ids:
-        try:
-            uid = int(raw)
-        except (TypeError, ValueError):
-            continue
-        if uid <= 0 or uid in seen:
-            continue
-        seen.add(uid)
-        candidate_ids.append(uid)
+    candidate_ids = _parse_beneficiary_ids(request.form.getlist("beneficiary_user_id"))
+    seen = set(candidate_ids)
 
-    # The same parser as article sharing: the one here did not split
-    # on spaces and validated nothing, so a line of space-separated
-    # addresses became a single invalid string — silently, on a billed
-    # path.
+    # The same parser as article sharing.
     emails = parse_recipient_emails(
         "\n".join(request.form.getlist("beneficiary_email"))
     )
@@ -408,7 +397,7 @@ def buy_gift(post_id: str):
     # Cap the recipient count. The form is client-side ; without this
     # an authenticated user can post thousands of ids and DoS a worker
     # on the giftable-check loop below.
-    if len(candidate_ids) > MAX_GIFT_BENEFICIARIES:
+    if _exceeds_gift_cap(candidate_ids):
         flash(
             f"Vous ne pouvez offrir un article qu'à {MAX_GIFT_BENEFICIARIES} "
             "destinataires en une seule fois.",
@@ -416,10 +405,7 @@ def buy_gift(post_id: str):
         )
         return redirect(_back_to_post(post))
 
-    # Drop self-gifts : `is_consultation_giftable_to` doesn't know who
-    # the buyer is, so it would otherwise let a buyer pay full price to
-    # « gift » themselves.
-    candidate_ids = [uid for uid in candidate_ids if uid != user.id]
+    candidate_ids = _filter_self_gift(candidate_ids, user.id)
 
     # Validate that each candidate id corresponds to a real `aut_user`
     # row. Without this, phantom ids would pass
@@ -499,12 +485,12 @@ def buy_gift(post_id: str):
             line_items=[{"price": price_id, "quantity": quantity}],
             success_url=success_url,
             cancel_url=cancel_url,
-            metadata={
-                "purchase_id": str(purchase.id),
-                "post_id": str(post.id),
-                "product_type": PurchaseProduct.CONSULTATION_GIFT.value,
-                "beneficiary_count": str(quantity),
-            },
+            metadata=_build_checkout_metadata(
+                purchase_id=purchase.id,
+                post_id=post.id,
+                product=PurchaseProduct.CONSULTATION_GIFT,
+                beneficiary_count=quantity,
+            ),
             automatic_tax={"enabled": True},
             # Ticket #0214: pin card (no Link / SMS dead-end).
             allowed_payment_method_types=["card"],
@@ -762,22 +748,6 @@ def _parse_beneficiary_ids(raw_ids: list[str]) -> list[int]:
         seen.add(uid)
         out.append(uid)
     return out
-
-
-def _parse_beneficiary_emails(raw_emails: list[str]) -> set[str]:
-    """Split a list of textarea values into a lower-cased email set.
-
-    The modal textarea lets the buyer paste emails one-per-line OR
-    comma-separated, and the form field can repeat (one « blob » per
-    textarea). Empty chunks are dropped. Case is normalised so the
-    later `func.lower(email) IN (...)` match is symmetrical.
-    """
-    blob = "\n".join(raw_emails)
-    return {
-        chunk.strip().lower()
-        for chunk in blob.replace(",", "\n").splitlines()
-        if chunk.strip()
-    }
 
 
 def _filter_self_gift(candidate_ids: list[int], buyer_id: int) -> list[int]:

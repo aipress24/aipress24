@@ -4,11 +4,15 @@
 
 from __future__ import annotations
 
+import binascii
 import sys
 import uuid
+from base64 import b64decode
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+import sqlalchemy as sa
 from advanced_alchemy.types import FileObject
 from arrow import now
 from email_validator import validate_email
@@ -27,12 +31,11 @@ from flask_login import current_user
 from flask_security import hash_password
 from flask_sqlalchemy.session import Session
 from flask_wtf import FlaskForm
-from sqlalchemy import func, or_
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import scoped_session
+from loguru import logger
 from svcs.flask import container
 from werkzeug import Response
 from werkzeug.datastructures import FileStorage
+from werkzeug.exceptions import BadRequest, Unauthorized
 from wtforms import Field
 
 from app.constants import (
@@ -45,9 +48,11 @@ from app.constants import (
 from app.enums import CommunityEnum
 from app.flask.extensions import db
 from app.lib.file_object_utils import (
-    create_file_object,
+    InvalidImageError,
     deserialize_file_object,
+    image_suffix,
     media_url,
+    store_image,
 )
 from app.models.auth import (
     KYCProfile,
@@ -89,6 +94,14 @@ MASKED_DATA = "*****"
 
 #: Where the wizard keeps the hashed password among its session answers.
 SESSION_HASH_KEY = "password_hash"
+
+IMAGE_FIELD_TYPES = {"ValidImageField", "ValidImageFieldSquare"}
+
+#: How a change of community is named to moderators.
+COMMUNITY_CHANGE = "communauté"
+
+#: Shown when the database refuses the answers; the cause goes to the log.
+SAVE_FAILED = "Le profil n'a pas pu être enregistré."
 
 
 @blueprint.route("/", methods=("GET", "POST"))
@@ -236,41 +249,14 @@ def _filter_out_label_tags(name: Any) -> str:
     return name
 
 
-def _process_photo_field(field: Field, form_raw_results: dict, key: str) -> str:
-    # Handle base64 data from cropped image for ValidImageFieldSquare compatibility
-    if isinstance(field.data, str) and field.data.startswith("data:image/"):
-        try:
-            from base64 import b64decode
-
-            header, encoded = field.data.split(",", 1)
-            content_type = header.split(";")[0].split(":")[1]
-            file_content = b64decode(encoded)
-            extension = content_type.split("/")[1]
-            filename = f"cropped_image_{uuid.uuid4().hex[:8]}.{extension}"
-
-            file_object = create_file_object(
-                content=file_content,
-                original_filename=filename,
-                content_type=content_type,
-            )
-            file_object.save()
-            form_raw_results[key] = file_object.to_dict()
-            return f"fichier {filename!r}"
-        except Exception as e:
-            print(f"Error processing base64 image: {e}", file=sys.stderr)
-            return ""
-
-    # Standard FileStorage upload
-    if field.data and isinstance(field.data, FileStorage) and field.data.filename:
-        file_content = field.data.read()
-        file_object = create_file_object(
-            content=file_content,
-            original_filename=field.data.filename,
-            content_type=field.data.content_type,
-        )
-        file_object.save()
+def _process_photo_field(
+    upload: tuple[bytes, str] | None, form_raw_results: dict, key: str
+) -> str:
+    """Store the uploaded image, if any, and return how to display it."""
+    if upload is not None:
+        file_object = store_image(*upload)
         form_raw_results[key] = file_object.to_dict()
-        return f"fichier {field.data.filename!r}"
+        return f"fichier {file_object.filename!r}"
 
     # If no new file uploaded, keep current filename for display
     existing_file_data_for_display = form_raw_results.get(key)
@@ -281,7 +267,50 @@ def _process_photo_field(field: Field, form_raw_results: dict, key: str) -> str:
     return ""
 
 
-def _parse_valid_form(form: FlaskForm, profile_id: str) -> None:
+def _image_uploads(form: Iterable[Field]) -> dict[str, tuple[bytes, str]]:
+    """The images sent with the form, by field name, all checked.
+
+    Raises `InvalidImageError`, with the error shown on its field, as soon
+    as one is not an image we serve: then none of them is stored.
+    """
+    uploads = {}
+    for field in form:
+        if field.type not in IMAGE_FIELD_TYPES:
+            continue
+        try:
+            upload = _uploaded_image(field)
+            if upload is not None:
+                image_suffix(upload[0])
+                uploads[field.name] = upload
+        except InvalidImageError as error:
+            field.errors.append(str(error))
+            raise
+    return uploads
+
+
+def _uploaded_image(field: Field) -> tuple[bytes, str] | None:
+    """The bytes and name of the image sent in `field`, if one was sent.
+
+    The cropping widget sends a `data:` URL, the plain one a file.
+    """
+    if isinstance(field.data, str) and field.data.startswith("data:image/"):
+        _header, _, encoded = field.data.partition(",")
+        try:
+            return b64decode(encoded, validate=True), "cropped_image"
+        except binascii.Error as error:
+            msg = "The cropped image is not valid base64."
+            raise InvalidImageError(msg) from error
+    if isinstance(field.data, FileStorage) and field.data.filename:
+        return field.data.read(), field.data.filename
+    return None
+
+
+def _parse_valid_form(form: FlaskForm, profile_id: str) -> bool:
+    """Keep the answers in the session; False when an upload is refused."""
+    try:
+        uploads = _image_uploads(form)
+    except InvalidImageError:
+        return False
     session_service = container.get(SessionService)
     form_raw_results: dict[str, Any] = session_service.get("form_raw_results", {})
     form_results: dict[str, Any] = {}
@@ -293,8 +322,9 @@ def _parse_valid_form(form: FlaskForm, profile_id: str) -> None:
             continue
         id_field = field.id
         form_id_key[id_field] = key
-        if field.type in {"ValidImageField", "ValidImageFieldSquare"}:
-            form_results[key] = _process_photo_field(field, form_raw_results, key)
+        if field.type in IMAGE_FIELD_TYPES:
+            upload = uploads.get(key)
+            form_results[key] = _process_photo_field(upload, form_raw_results, key)
             form_labels_results[key] = _filter_out_label_tags(field.label.text)
         else:
             _parse_result(form_results, form_raw_results, field=field)
@@ -313,6 +343,7 @@ def _parse_valid_form(form: FlaskForm, profile_id: str) -> None:
     session_service.set("form_labels_results", form_labels_results)
     session_service.set("form_id_key", form_id_key)
     session_service.set("profile_id", profile_id)
+    return True
 
 
 @blueprint.route("/wizard/<profile_id>", methods=["GET", "POST"])
@@ -353,15 +384,10 @@ def wizard_page(profile_id: str):
         _log_invalid_form(form)
         ctx = {"form": form, "render_field": render_field}
         return render_template("wizard.html", **ctx)
-    _parse_valid_form(form, profile_id)
+    if not _parse_valid_form(form, profile_id):
+        ctx = {"form": form, "render_field": render_field}
+        return render_template("wizard.html", **ctx)
     return redirect(url_for(".validation_page"))
-
-
-def _allowed_image_suffix(name: str) -> bool:
-    return any(
-        name.endswith(suffix)
-        for suffix in (".jpg", ".JPG", ".jpeg", ".JPEG", ".png", ".PNG")
-    )
 
 
 def _get_diabled_flag_msg(raw_results: dict) -> tuple[str, str]:
@@ -433,11 +459,14 @@ def validation_page():
         gcudisabled=gcudisabled,
         gcudisabledmsg=gcudisabledmsg,
         previous_url=previous_url,
+        done_form=FlaskForm(),
     )
 
 
-@blueprint.route("/done")
+@blueprint.route("/done", methods=["POST"])
 def done_page():
+    if not FlaskForm().validate_on_submit():
+        raise BadRequest
     session_service = container.get(SessionService)
     raw_results = session_service.get("form_raw_results", {"nothing": "nothing"})
     if not raw_results.get("validation_gcu", False):
@@ -445,13 +474,28 @@ def done_page():
     msg_error = export_kyc_data()
     if msg_error:
         return render_template("db_error.html", msg_error=msg_error)
+    _forget_answers()
     return render_template("thanks.html")
 
 
 @blueprint.route("/undone")
 def undone_page():
     # TODO: implement a cleanup for orphaned FileObjects in S3
+    _forget_answers()
     return render_template("later.html")
+
+
+def _forget_answers() -> None:
+    """Drop the wizard's answers once they are saved or given up.
+
+    They hold the member's details and the password hash, and the next
+    visitor of a shared browser would find them on the summary page.
+    """
+    answers = container.get(SessionService).get_session()
+    if answers is not None:
+        db.session.delete(answers)
+        db.session.commit()
+    session.pop("session_id", None)
 
 
 @blueprint.route("/modify")
@@ -647,22 +691,44 @@ def _store_new_user_data() -> str:
     error = ""
     try:
         db_session.commit()
-    except IntegrityError as e:
+    except sa.exc.IntegrityError as e:
         db_session.rollback()
-        error = str(e)
+        logger.warning("KYC: new member not saved: {}", e)
+        error = SAVE_FAILED
     return error
 
 
 def _get_critical_modified_fields(orig_user: User, cloned_user: User) -> list[str]:
-    """If the differences between both user are on critical fields, validation
-    is required.
+    # A field the profile does not hold yet has its default value.
+    return moderated_changes(
+        _populate_kyc_data_from_user(orig_user),
+        _populate_kyc_data_from_user(cloned_user),
+        require_profile(orig_user).profile_community,
+        require_profile(cloned_user).profile_community,
+    )
+
+
+def moderated_changes(
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    old_community: str,
+    new_community: str,
+) -> list[str]:
+    """The changes a moderator must validate, from the answers before and after.
+
+    The web form and the API both decide through this function. A change
+    of community is one of them: the community decides the member's role.
     """
     convert = {"civilite": "gender"}
-    # A field the profile does not hold yet has its default value.
-    before = _populate_kyc_data_from_user(orig_user)
-    after = _populate_kyc_data_from_user(cloned_user)
     critical = [field.name for field in get_survey_fields() if field.validate_changes]
-    return [convert.get(name, name) for name in critical if before[name] != after[name]]
+    modified = [
+        convert.get(name, name)
+        for name in critical
+        if before.get(name) != after.get(name)
+    ]
+    if old_community != new_community:
+        modified.append(COMMUNITY_CHANGE)
+    return modified
 
 
 def _modified_fields_as_label(attr_names: list[str]) -> str:
@@ -673,7 +739,7 @@ def _modified_fields_as_label(attr_names: list[str]) -> str:
 
 
 def _modification_validation_required(
-    db_session: scoped_session[Session],
+    db_session: sa.orm.scoped_session[Session],
     cloned_user: User,
     critical_modified_fields: list[str],
 ) -> str:
@@ -688,9 +754,10 @@ def _modification_validation_required(
     error = ""
     try:
         db_session.commit()
-    except IntegrityError as e:
+    except sa.exc.IntegrityError as e:
         db_session.rollback()
-        error = str(e)
+        logger.warning("KYC: modification not saved: {}", e)
+        error = SAVE_FAILED
     return error
 
 
@@ -705,7 +772,7 @@ def is_kept_by_business_wall(user: User, organisation_name: str) -> bool:
 
 
 def _minor_modification_validated(
-    db_session: scoped_session[Session],
+    db_session: sa.orm.scoped_session[Session],
     orig_user: User,
     cloned_user: User,
     critical_modified_fields: list[str],
@@ -733,9 +800,10 @@ def _minor_modification_validated(
     error = ""
     try:
         db_session.commit()
-    except IntegrityError as e:
+    except sa.exc.IntegrityError as e:
         db_session.rollback()
-        error = str(e)
+        logger.warning("KYC: modification not saved: {}", e)
+        error = SAVE_FAILED
     # maybe some auto organisation is orphan:
     if not error:
         gc_all_auto_organisations()
@@ -821,8 +889,9 @@ def email_already_used(email: str) -> bool:
     return bool(
         db.session.query(User)
         .filter(
-            or_(
-                func.lower(User.email) == email, func.lower(User.email_secours) == email
+            sa.or_(
+                sa.func.lower(User.email) == email,
+                sa.func.lower(User.email_secours) == email,
             )
         )
         .first()
@@ -849,35 +918,20 @@ def collect_photo_url(
     return url
 
 
-def _update_profile_display_level(level: int) -> int:
-    level = max(0, min(2, level))
-    user = g.user
-    profile = user.profile
-    if profile.display_level != level:
-        profile.display_level = level
-        db_session = db.session
-        db_session.merge(user)
-        db_session.commit()
-    return level
-
-
 def public_info_context(user: User, mask_fields: MaskFields) -> dict[str, Any]:
-    # def public_info_context(user: User, mask_fields: list[str]) -> dict[str, Any]:
-    """Return group of fields visible (with level visibility of the user).
+    """The profile fields other members see, at the level the member chose.
 
-    The "mask_fields" contains list of field names that should not be displayed.
+    The fields named in `mask_fields` show as `MASKED_DATA`.
     """
-    profile = require_profile(user)
-    kyc_data = _populate_kyc_data_from_user(user)
-    return _public_group_info_profile(profile, kyc_data, mask_fields)
+    level = require_profile(user).display_level
+    context = _group_info(user, level, mask_fields.masked)
+    context["masked_story"] = mask_fields.story
+    return context
 
 
 def admin_info_context(user: User) -> dict[str, Any]:
-    # def public_info_context(user: User, mask_fields: list[str]) -> dict[str, Any]:
-    """Return group of fields visible by Admin of app."""
-    profile = require_profile(user)
-    kyc_data = _populate_kyc_data_from_user(user)
-    return _admin_group_info_profile(profile, kyc_data)
+    """Every profile field, as moderators see it."""
+    return _group_info(user, level=None)
 
 
 def replace_file_object_by_name(content: dict[str, Any]) -> None:
@@ -891,32 +945,30 @@ def replace_file_object_by_name(content: dict[str, Any]) -> None:
                     value[sub_key] = media_url(sub_val)
 
 
-def _public_group_info(level: int) -> dict[str, Any]:
-    """Return group of fields visible with level visibility level.
+def _group_info(
+    user: User, level: int | None, masked: Iterable[str] = ()
+) -> dict[str, Any]:
+    """The profile fields visible at `level` (0, 1 or 2), grouped as in the
+    survey; every field when `level` is None.
 
-    level can be 0, 1 or 2
+    Public views never show the zip code, only the country.
     """
-    if not current_user.is_authenticated:
-        msg = "No currently authenticated user"
-        raise ValueError(msg)
-
-    # direct change of display_level value
-    level = _update_profile_display_level(level)
-
-    user = g.user
     profile = require_profile(user)
     kyc_data = _populate_kyc_data_from_user(user)
-    return _public_group_info_profile(profile, kyc_data)
+    survey_profile = get_survey_profile(profile.profile_id)
+    results = format_kyc_data(kyc_data)
+    for key in masked:
+        results[key] = MASKED_DATA
+    if level is not None:
+        results["pays_zip_ville_detail"] = ""
 
+    field_labels = {}
+    id_results = {}
+    images = {}
+    urls = {}
+    groups = []
 
-def _public_group_info_profile(
-    profile: KYCProfile,
-    kyc_data,
-    mask_fields: MaskFields | None = None,
-) -> dict[str, Any]:
     def add_information_row(field_id: str, name: str, description: str) -> None:
-        nonlocal ids, results, field_labels, id_results, images, kyc_data, urls
-
         value = results.get(name)
         if value is None or (isinstance(value, str) and not value.strip()):
             return
@@ -924,31 +976,12 @@ def _public_group_info_profile(
         field_labels[field_id] = description.strip()
         id_results[field_id] = value
 
-    level = profile.display_level
-    survey_profile = get_survey_profile(profile.profile_id)
-    results = format_kyc_data(kyc_data)
-    if mask_fields:
-        for key in mask_fields.masked:
-            results[key] = MASKED_DATA
-        masked_story = mask_fields.story
-    else:
-        masked_story = ""
-
-    # Special case: never show country and zip code, but only country
-    results["pays_zip_ville_detail"] = ""
-
-    field_labels = {}
-    images = {}
-    urls = {}
-    groups = []
-    id_results = {}
     for group in survey_profile.groups:
-        group_content: dict[str, Any] = {"label": group.label}
-        ids = []
+        ids: list[str] = []
         for survey_field, code in group.survey_fields:
             if code in {"?", "N"}:
                 continue
-            if not survey_field.is_visible(level):
+            if level is not None and not survey_field.is_visible(level):
                 continue
 
             # check possible sub field (dual fields of KYC)
@@ -963,65 +996,8 @@ def _public_group_info_profile(
                 )
             if url := collect_photo_url(images, kyc_data, survey_field):
                 urls[survey_field.id] = url
-        if not ids:
-            continue
-        group_content["ids"] = ids
-        groups.append(group_content)
-    return {
-        "results": id_results,
-        "labels": field_labels,
-        "profile_description": survey_profile.description,
-        "kycgroups": groups,
-        "urls": urls,
-        "masked_story": masked_story,
-    }
-
-
-def _admin_group_info_profile(
-    profile: KYCProfile,
-    kyc_data,
-) -> dict[str, Any]:
-    def add_information_row(field_id: str, name: str, description: str) -> None:
-        nonlocal ids, results, field_labels, id_results, images, kyc_data, urls
-
-        value = results.get(name)
-        if value is None or (isinstance(value, str) and not value.strip()):
-            return
-        ids.append(field_id)
-        field_labels[field_id] = description.strip()
-        id_results[field_id] = value
-
-    survey_profile = get_survey_profile(profile.profile_id)
-    results = format_kyc_data(kyc_data)
-
-    field_labels = {}
-    images = {}
-    urls = {}
-    groups = []
-    id_results = {}
-    for group in survey_profile.groups:
-        group_content: dict[str, Any] = {"label": group.label}
-        ids = []
-        for survey_field, code in group.survey_fields:
-            if code in {"?", "N"}:
-                continue
-
-            # check possible sub field (dual fields of KYC)
-            sub_name = f"{survey_field.name}_detail"
-            if sub_name in results:
-                label1, label2 = survey_field.description.split(";")
-                add_information_row(survey_field.id, survey_field.name, label1)
-                add_information_row(f"{survey_field.id}_detail", sub_name, label2)
-            else:
-                add_information_row(
-                    survey_field.id, survey_field.name, survey_field.description
-                )
-            if url := collect_photo_url(images, kyc_data, survey_field):
-                urls[survey_field.id] = url
-        if not ids:
-            continue
-        group_content["ids"] = ids
-        groups.append(group_content)
+        if ids:
+            groups.append({"label": group.label, "ids": ids})
     return {
         "results": id_results,
         "labels": field_labels,
@@ -1041,17 +1017,21 @@ def profil_groups_initial_level() -> dict[str, Any]:
         "display_level": profile.display_level,
         "profile_community": str(CommunityEnum[profile.profile_community]),
         "profile_label": profile.profile_label,
+        "level_form": FlaskForm(),
     }
 
 
-@blueprint.route("/profil_groups/<level>", methods=["GET"])
-def profil_groups_page(level: str):
-    try:
-        level_int = int(level)
-    except ValueError:
-        level_int = 1
-    level_init = max(0, min(level_int, 2))
-
-    content = _public_group_info(level_init)
+@blueprint.route("/profil_groups/<int:level>", methods=["POST"])
+def profil_groups_page(level: int):
+    """Set the level of the member's public profile, and show it."""
+    if not current_user.is_authenticated:
+        raise Unauthorized
+    if not FlaskForm().validate_on_submit():
+        raise BadRequest
+    user = g.user
+    profile = require_profile(user)
+    profile.display_level = max(0, min(level, 2))
+    db.session.commit()
+    content = _group_info(user, profile.display_level)
     replace_file_object_by_name(content)
     return jsonify(content)

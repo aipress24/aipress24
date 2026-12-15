@@ -17,12 +17,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import sqlalchemy as sa
 import svcs.flask
 from loguru import logger
-from sqlalchemy import select
 
 from app.dramatiq.job import job
 from app.flask.extensions import db
+from app.models.auth import User
+from app.models.short_post import ShortPost
 
 from .adapters import doc_id, is_public, to_doc
 from .engine import SearchEngine
@@ -48,20 +50,26 @@ def reindex_from_source(source_type: str, source_id: int) -> None:
 
     post = _find_post(entry, source_id)
     if post is None:
-        # Either the mirror hasn't been written yet (signal race —
-        # retry covers it) or there's nothing to index. Either way,
-        # nothing to do right now.
+        # No mirror: the source was never published (an update to a draft).
         logger.debug("search: no post for ({}, {}); skipping", source_type, source_id)
         return
 
     engine = svcs.flask.container.get(SearchEngine)
     _apply(engine, post)
+    if isinstance(post, User):
+        # A member's messages are public only while the member is.
+        for wall_post in db.session.scalars(
+            sa.select(ShortPost).where(ShortPost.owner_id == post.id)
+        ):
+            _apply(engine, wall_post)
 
 
 def _find_post(entry, source_id: int) -> BaseContent | None:
     if entry.fk_column is None:
         return db.session.get(entry.model, source_id)
-    stmt = select(entry.model).where(getattr(entry.model, entry.fk_column) == source_id)
+    stmt = sa.select(entry.model).where(
+        getattr(entry.model, entry.fk_column) == source_id
+    )
     return db.session.scalar(stmt)
 
 

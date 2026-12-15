@@ -2,26 +2,14 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Verify that the receivers translate signal payloads to the right
-``reindex_from_source.send(source_type, source_id)`` call, and that every
-signal is wired to one.
+"""Verify that every search signal is wired to its receiver.
 
-We call the receiver functions directly rather than firing the signals
-through blinker, because firing the real signals would also invoke the
-unrelated wire/event mirroring receivers, which expect richer payloads.
-Job *behaviour* is exercised in
-``tests/b_integration/modules/search/test_jobs_and_rebuild.py``.
-
-There used to be one test per signal — fifteen of them, calling fifteen
-receivers whose bodies were identical in groups. The receivers are now
-one per source type, so the payload tests are one per source type too,
-and what the extra tests used to imply — that each signal reaches a
-receiver — is asserted directly below.
+What each receiver queues, and when, is covered in
+``tests/c_e2e/modules/search/test_full_loop.py``: the job is queued once
+the transaction commits, which needs a database that really commits.
 """
 
 from __future__ import annotations
-
-from types import SimpleNamespace
 
 import pytest
 
@@ -45,39 +33,6 @@ from app.signals import (
     wall_post_deleted,
     wall_post_published,
 )
-
-
-@pytest.fixture
-def captured_sends(monkeypatch) -> list[tuple]:
-    calls: list[tuple] = []
-
-    def _capture(*args, **kwargs):
-        calls.append((args, kwargs))
-
-    monkeypatch.setattr(receivers.reindex_from_source, "send", _capture)
-    return calls
-
-
-def _payload(pk: int) -> SimpleNamespace:
-    return SimpleNamespace(id=pk)
-
-
-@pytest.mark.parametrize(
-    ("receiver", "source_type"),
-    [
-        (receivers._reindex_article, "article"),
-        (receivers._reindex_press_release, "press_release"),
-        (receivers._reindex_event, "event"),
-        (receivers._reindex_marketplace, "marketplace"),
-        (receivers._reindex_wall_post, "wall_post"),
-        (receivers._reindex_user, "user"),
-        (receivers._reindex_organisation, "organisation"),
-    ],
-)
-def test_receiver_enqueues_its_source_type(captured_sends, receiver, source_type):
-    receiver(_payload(42))
-
-    assert captured_sends == [((source_type, 42), {})]
 
 
 @pytest.mark.parametrize(

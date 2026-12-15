@@ -19,6 +19,7 @@ from app.models.organisation import Organisation
 from app.modules.wire.models import ArticlePost, PressReleasePost
 from app.modules.wire.views._filters import FilterBar
 from app.modules.wire.views._tabs import (
+    DEFAULT_POSTS_LIMIT,
     AgenciesTab,
     ComTab,
     JournalistsTab,
@@ -26,7 +27,9 @@ from app.modules.wire.views._tabs import (
     WallTab,
     get_tabs,
 )
+from app.modules.wire.views.wire import WireTabView
 from app.services.social_graph import adapt
+from app.services.tagging._models import TagApplication
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -447,3 +450,71 @@ class TestTabGetStmt:
             # Should not raise
             stmt = tab.get_stmt(bar)
             assert stmt is not None
+
+
+class TestWallVisibility:
+    def test_a_tag_reaches_past_the_latest_posts(
+        self, app: Flask, db_session: Session, test_user: User, test_org: Organisation
+    ):
+        posts = [
+            ArticlePost(
+                title=f"Article {i}",
+                status=PublicationStatus.PUBLIC,
+                publisher=test_org,
+                owner=test_user,
+                published_at=arrow.now().shift(hours=-i),
+            )
+            for i in range(DEFAULT_POSTS_LIMIT + 1)
+        ]
+        db_session.add_all(posts)
+        db_session.flush()
+        oldest = posts[-1]
+        db_session.add(TagApplication(label="python", object_id=oldest.id))
+        db_session.flush()
+
+        with app.test_request_context():
+            session["wire:tab"] = "wall"
+            g.user = test_user
+            bar = FilterBar("wall")
+            bar.state = {"filters": [{"id": "tag", "value": "python"}]}
+
+            found = WireTabView()._get_posts(get_tabs(), bar)
+
+        assert [post.id for post in found] == [oldest.id]
+
+    def test_the_wall_shows_only_published_unexpired_posts(
+        self, app: Flask, db_session: Session, test_user: User, test_org: Organisation
+    ):
+        def article(title: str, **values) -> ArticlePost:
+            post = ArticlePost(
+                title=title,
+                status=PublicationStatus.PUBLIC,
+                publisher=test_org,
+                owner=test_user,
+                **values,
+            )
+            db_session.add(post)
+            return post
+
+        article("Shown", published_at=arrow.now().shift(hours=-1), sector="shown")
+        article("Unpublished", published_at=None, sector="unpublished")
+        article(
+            "Expired",
+            published_at=arrow.now().shift(days=-2),
+            expires_at=arrow.now().shift(days=-1),
+            sector="expired",
+        )
+        db_session.flush()
+
+        with app.test_request_context():
+            session["wire:tab"] = "wall"
+            g.user = test_user
+            bar = FilterBar("wall")
+
+            found = WallTab().get_posts(bar)
+            [sectors] = [
+                f for f in bar.get_filters_for_articles() if f["id"] == "sector"
+            ]
+
+        assert [post.title for post in found] == ["Shown"]
+        assert [option["id"] for option in sectors["options"]] == ["shown"]

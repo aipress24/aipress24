@@ -20,7 +20,7 @@ What these drive, none of which the other files reach:
   has a value, and the town box only after `/kyc/towns/<code>` answers;
 - the POST validating server-side rather than re-rendering the wizard —
   the two disagree easily, and only the POST creates a user;
-- `/kyc/validation` then `/kyc/done`, which is what makes the account;
+- `/kyc/validation`, whose « Valider » posts to `/kyc/done`, which makes the account;
 - the refusals: no terms accepted, or an address already taken.
 
 The happy paths create accounts for real, hence `mutates_db`. A full
@@ -317,7 +317,8 @@ def test_a_visitor_can_complete_the_kyc_tunnel(
     assert FIRST_NAME in summary, "the summary omits the first name entered"
     assert LAST_NAME in summary, "the summary omits the last name entered"
 
-    page.goto(f"{base_url}/kyc/done", wait_until="domcontentloaded")
+    page.locator("#valid1").first.click()
+    page.wait_for_load_state("domcontentloaded")
 
     assert page.url.endswith("/kyc/done"), (
         f"/kyc/done bounced to {page.url}: the questionnaire never reached "
@@ -356,7 +357,8 @@ def test_a_new_member_cannot_sign_in_before_validation(
     # update that member instead of creating one.
     identity = _new_identity()
     _fill_and_submit(page, base_url, portrait, PROFILES["journaliste"], identity)
-    page.goto(f"{base_url}/kyc/done", wait_until="domcontentloaded")
+    page.locator("#valid1").first.click()
+    page.wait_for_load_state("domcontentloaded")
     assert not _address_is_free(page, base_url, identity.address), (
         "the account was not created, so the sign-in check would prove nothing"
     )
@@ -392,7 +394,10 @@ def test_refusing_the_terms_creates_no_account(
     _fill_and_submit(
         page, base_url, portrait, PROFILES["journaliste"], identity, accept_terms=False
     )
-    page.goto(f"{base_url}/kyc/done", wait_until="domcontentloaded")
+    # The button is disabled without the terms: submit its form anyway,
+    # as a visitor bypassing the page would.
+    page.locator("#valid1").first.evaluate("button => button.form.submit()")
+    page.wait_for_load_state("domcontentloaded")
 
     assert page.url.endswith("/kyc/undone"), (
         f"/kyc/done went to {page.url} without the terms being accepted"

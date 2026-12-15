@@ -18,7 +18,7 @@ from app.enums import MEDIA_BW_TYPES
 from app.flask.extensions import db
 from app.flask.sqla import get_multi
 from app.models.auth import User
-from app.models.lifecycle import PublicationStatus
+from app.models.content.visibility import published_filters
 from app.models.organisation import Organisation
 from app.modules.bw.bw_activation.user_utils import (
     filter_agency_org_ids,
@@ -31,6 +31,7 @@ from app.modules.wire.models import (
     PurchaseStatus,
 )
 from app.services.social_graph import adapt
+from app.services.tagging._models import TagApplication
 
 from ._filters import FilterBar
 
@@ -139,7 +140,7 @@ class Tab(abc.ABC):
 
         stmt = (
             sa.select(Post)
-            .where(Post.status == PublicationStatus.PUBLIC)
+            .where(*published_filters(Post))
             .order_by(order)
             .options(
                 # Each card reads the author's org (name), profile (job
@@ -171,12 +172,16 @@ class Tab(abc.ABC):
             stmt = stmt.where(Post.type.in_(self.post_type_allow))
 
         for filter_id, filter_values in active_filters | groupby(itemgetter("id")):
+            values = {f["value"] for f in filter_values}
             if filter_id == "tag":
+                tagged = sa.select(TagApplication.object_id).where(
+                    TagApplication.label.in_(values)
+                )
+                stmt = stmt.where(Post.id.in_(tagged))
                 continue
             # Use explicit allowlist instead of hasattr for security
             if filter_id not in ALLOWED_FILTER_FIELDS:
                 continue
-            values = {f["value"] for f in filter_values}
             where_clause = getattr(Post, filter_id).in_(values)
             stmt = stmt.where(where_clause)
 

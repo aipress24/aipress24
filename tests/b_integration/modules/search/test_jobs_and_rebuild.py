@@ -402,6 +402,20 @@ class TestReindexFromSourceWallPost:
 
             assert test_engine.search("parti") == []
 
+    def test_deactivating_a_member_takes_their_messages_out(
+        self, app, db_session, test_engine
+    ):
+        with app.test_request_context():
+            post = self._post(db_session, "Un message de partance.")
+            reindex_from_source.fn("wall_post", post.id)
+            assert test_engine.search("partance")
+
+            post.owner.active = False
+            db_session.flush()
+            reindex_from_source.fn("user", post.owner.id)
+
+            assert test_engine.search("partance") == []
+
 
 class TestRebuildCli:
     def test_rebuild_indexes_only_public_posts(self, app, db_session, test_engine):
