@@ -152,6 +152,27 @@ class TestPublisherTextFollowsModel:
 
         assert "Own Media SAS" in html
 
+    def test_an_article_names_the_authors_organisation(self, app: Flask):
+        """An article is published for its journalist's own organisation,
+        so its header ignores the Business Wall the user manages."""
+        user = _StubUser(organisation=_StubOrg(name="Own Media SAS"))
+        user.is_managing_another_bw = True
+
+        class _ArticleTestForm(_EmptyGroupForm):
+            publishes_for_own_organisation = True
+
+        with app.test_request_context("/wip/articles/new"):
+            g.user = user
+            renderer = FormRenderer(
+                form=_ArticleTestForm(),
+                model=None,
+                mode="edit",
+                action_url="/wip/articles/new",
+            )
+            html = str(renderer.render())
+
+        assert "Own Media SAS" in html
+
     def test_commande_form_custom_publisher_prefix(self, app: Flask):
         """When form or model is for a Commande, prefix is "Commande passée par"."""
         client = _StubOrg(name="Client Org")

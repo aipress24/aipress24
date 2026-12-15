@@ -161,27 +161,20 @@ class TestBuildSubtypesForTaxonomies:
             "innovation": ["Lab"],
         }
 
-    def test_loader_failure_degrades_to_empty_list_per_branch(self):
-        """A failing loader for one taxonomy must not poison the
-        others. The branch degrades to an empty list — template
-        renders an empty select, the rest of the cascade still works."""
+    def test_loader_failure_propagates(self):
+        """A taxonomy that cannot be read is an error, not an empty select."""
 
-        msg = "typesense down"
+        msg = "taxonomy table missing"
 
         def fake_loader(name: str) -> Iterable[str]:
             if name == "tax_b":
                 raise RuntimeError(msg)
             return ["row-" + name]
 
-        result = _build_subtypes_for_taxonomies(
-            fake_loader, {"a": "tax_a", "b": "tax_b", "c": "tax_c"}
-        )
-
-        assert result == {
-            "a": ["row-tax_a"],
-            "b": [],
-            "c": ["row-tax_c"],
-        }
+        with pytest.raises(RuntimeError, match=msg):
+            _build_subtypes_for_taxonomies(
+                fake_loader, {"a": "tax_a", "b": "tax_b", "c": "tax_c"}
+            )
 
     def test_keys_match_input_taxonomies(self):
         """Cross-check : every key in the result corresponds to a
@@ -252,8 +245,8 @@ class TestGetProjectSubtypes:
         assert set(result.keys()) == set(_PROJECT_SUBTYPE_TAXONOMIES.keys())
 
     def test_values_are_always_lists(self):
-        """Even when a branch fails (empty fallback), the value must
-        be a list — `.length` checks in the Alpine cascade assume so."""
+        """Each value is a list — `.length` checks in the Alpine cascade
+        assume so."""
         result = get_project_subtypes()
 
         for value in result.values():

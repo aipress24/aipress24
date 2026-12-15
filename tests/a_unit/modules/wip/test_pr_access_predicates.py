@@ -48,6 +48,16 @@ class _Profile:
         self.profile_code = profile_code
 
 
+@pytest.fixture(autouse=True)
+def _agency_in_good_standing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every stub user's agency is active, so BWPRe roles count; the lapsed
+    case needs a database and lives in test_agency_lapse_missions."""
+    monkeypatch.setattr(
+        "app.modules.wip.pr_access.pr_manager_roles",
+        lambda user: (BWRoleType.BWPRI.value, BWRoleType.BWPRE.value),
+    )
+
+
 class _User:
     """Minimal ``User`` stand-in matching the pr_access usage surface."""
 

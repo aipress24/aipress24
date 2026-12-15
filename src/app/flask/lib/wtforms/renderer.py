@@ -241,7 +241,10 @@ class FormRenderer:
                 get_selected_business_wall_for_user,
             )
 
-            if getattr(g.user, "is_managing_another_bw", False):
+            # A form that publishes for its author's own organisation
+            # (an article) ignores the Business Wall the user manages.
+            for_own_org = getattr(self.form, "publishes_for_own_organisation", False)
+            if not for_own_org and getattr(g.user, "is_managing_another_bw", False):
                 bw = get_selected_business_wall_for_user(g.user)
                 if bw:
                     publisher_text = _format_publisher_label(bw.name, prefix=prefix)

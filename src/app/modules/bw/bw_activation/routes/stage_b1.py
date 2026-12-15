@@ -179,11 +179,9 @@ def _handle_content_post(business_wall: BusinessWall):
 
 
 def _apply_name(business_wall: BusinessWall, name: str) -> bool:
-    """Set the BW name, keeping `org.bw_name` in step with it."""
+    """Set the BW name, keeping the organisation's copy in step with it."""
     business_wall.name = name
-    org = business_wall.get_organisation()
-    if org:
-        org.bw_name = name
+    business_wall.mirror_on_organisation()
     db.session.flush()
     return True
 

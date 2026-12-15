@@ -203,12 +203,10 @@ def delete_reported_post(alert_id: int):
 
     if article is not None:
         article.deleted_at = current_time
-        with contextlib.suppress(Exception):
-            article_unpublished.send(article)
+        article_unpublished.send(article)
     elif communique is not None:
         communique.deleted_at = current_time
-        with contextlib.suppress(Exception):
-            communique_unpublished.send(communique)
+        communique_unpublished.send(communique)
 
     # Mark alert as resolved
     alert.is_resolved = True

@@ -5,11 +5,7 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal
-
-# from pprint import pformat
 from typing import Any
 from uuid import UUID
 
@@ -20,17 +16,25 @@ from stripe import SignatureVerificationError
 
 from app.actors.justificatif import generate_justificatif
 from app.constants import WEBHOOK_TEST_CUSTOMER_EMAIL
-from app.enums import BWStatus, BWType, PurchaseProduct, PurchaseStatus
+from app.enums import BWStatus, PurchaseProduct, PurchaseStatus
 from app.flask.extensions import db
+from app.logging import report_failure
 from app.models.organisation import Organisation
-from app.modules.bw.bw_activation.activate_bw import activate_bw_from_checkout
+from app.modules.bw.bw_activation.activate_bw import (
+    PAID_CHECKOUT_STATUSES,
+    activate_bw_from_checkout,
+)
 from app.modules.bw.bw_activation.bw_cancellation import close_business_wall_locally
 from app.modules.bw.bw_activation.models import (
     BusinessWall,
     Subscription,
     SubscriptionStatus,
 )
-from app.modules.bw.bw_activation.payment_notifications import notify_bw_payment_failed
+from app.modules.bw.bw_activation.payment_notifications import (
+    notify_bw_payment_failed,
+    notify_bw_trial_ending,
+)
+from app.modules.bw.bw_activation.stripe_subs_cancellation import record_stripe_period
 from app.modules.bw.bw_activation.subscription_lifecycle import (
     clear_past_due,
     is_recovery_needed,
@@ -41,65 +45,8 @@ from app.modules.wire.models import ArticlePurchase
 from app.services.stripe.customers import mirror_customer_to_org
 from app.services.stripe.prices import upsert_price_from_event
 from app.services.stripe.product_mirror import upsert_product_from_event
-from app.services.stripe.retriever import (
-    retrieve_customer,
-    retrieve_invoice,
-    retrieve_product,
-)
 from app.services.stripe.utils import get_stripe_webhook_secret, load_stripe_api_key
 from app.settings.constants import STRIPE_RESPONSE_ALWAYS_200
-
-
-@dataclass
-class SubscriptionInfo:
-    """Utility class to store synthetic information about some presumably
-    Stripe BW subscription."""
-
-    subscription_id: str = ""
-    customer_email: str = ""
-    payment_status: str = ""
-    client_reference_id: str = ""
-    invoice_id: str = ""
-    currency: str = ""
-    amount_total: Decimal = Decimal(0)
-    bw_type: str = ""
-    created: int = 0
-    current_period_start: int = 0
-    current_period_end: int = 0
-    price_id: str = ""
-    latest_invoice_url: str = ""
-    name: str = ""
-    nickname: str = ""
-    interval: str = ""
-    product_id: str = ""
-    quantity: int = 0
-    status: bool = False
-    stripe_subscription_status: str = ""
-    operation: str = ""
-
-
-# @dataclass
-# class SubsSchedule:
-#     """Utility class to store synthetic information about some presumably
-#     Stripe subscription_schedule."""
-
-#     id: str = ""
-#     # customer_email: str = ""
-#     # payment_status: str = ""
-#     # client_reference_id: str = ""
-#     # invoice_id: str = ""
-#     # subscription_id: str = ""
-#     # currency: str = ""
-#     # amount_total: Decimal = Decimal(0)
-#     # org_type: str = ""
-#     # created: int = 0
-#     # current_period_start: int = 0
-#     # current_period_end: int = 0
-#     # price_id: str = ""
-#     # name: str = ""
-#     # nickname: str = ""
-#     # interval: str = ""
-#     # product_id: str = ""
 
 
 def info(*args: Any) -> None:
@@ -200,20 +147,21 @@ def webhooks():
 # Changes in june 2026, 15 events followed (no more subscription? only paiement)
 _EVENT_HANDLER_NAMES = {
     "checkout.session.completed": "on_checkout_session_completed",  # suivi juin 2026
-    "subscription_schedule.aborted": "on_subscription_schedule_aborted",
-    "subscription_schedule.canceled": "on_subscription_schedule_canceled",
-    "subscription_schedule.completed": "on_subscription_schedule_completed",
-    "subscription_schedule.created": "on_subscription_schedule_created",
-    "subscription_schedule.expiring": "on_subscription_schedule_expiring",
-    "subscription_schedule.released": "on_subscription_schedule_released",
-    "subscription_schedule.updated": "on_subscription_schedule_updated",
-    "customer.subscription.created": "on_customer_subscription_created",  # suivi juin 2026
+    "checkout.session.async_payment_succeeded": "on_checkout_session_completed",
+    "subscription_schedule.aborted": "unmanaged_event",
+    "subscription_schedule.canceled": "unmanaged_event",
+    "subscription_schedule.completed": "unmanaged_event",
+    "subscription_schedule.created": "unmanaged_event",
+    "subscription_schedule.expiring": "unmanaged_event",
+    "subscription_schedule.released": "unmanaged_event",
+    "subscription_schedule.updated": "unmanaged_event",
+    "customer.subscription.created": "unmanaged_event",  # suivi juin 2026
     "customer.subscription.deleted": "on_customer_subscription_deleted",  # suivi juin 2026
-    "customer.subscription.paused": "on_customer_subscription_paused",  # suivi juin 2026
-    "customer.subscription.pending_update_applied": "on_customer_subscription_pending_update_applied",
-    "customer.subscription.pending_update_expired": "on_customer_subscription_pending_update_expired",
-    "customer.subscription.resumed": "on_customer_subscription_resumed",  # suivi juin 2026
-    "customer.subscription.trial_will_end": "on_customer_subscription_trial_will_end",  # suivi juin 2026
+    "customer.subscription.paused": "unmanaged_event",  # suivi juin 2026
+    "customer.subscription.pending_update_applied": "unmanaged_event",
+    "customer.subscription.pending_update_expired": "unmanaged_event",
+    "customer.subscription.resumed": "unmanaged_event",  # suivi juin 2026
+    "customer.subscription.trial_will_end": "on_customer_subscription_trial_will_end",
     "customer.subscription.updated": "on_customer_subscription_updated",  # suivi juin 2026
     # Price mirror — local cache kept in sync with Stripe by these 3 events.
     # Spec: local-notes/specs/finances.md §4.
@@ -282,58 +230,6 @@ def unmanaged_event(event: stripe.Event) -> None:
     warning(f"Stripe event not managed: event: id={event.id}, type={event.type}")
 
 
-def on_subscription_schedule_aborted(event: stripe.Event) -> None:
-    pass
-    # data_obj = _get_event_object(event)
-    # subs_schedule = _parse_schedule_object(data_obj)
-
-
-def on_subscription_schedule_canceled(event: stripe.Event) -> None:
-    pass
-    # data_obj = _get_event_object(event)
-    # subs_schedule = _parse_schedule_object(data_obj)
-
-
-def on_subscription_schedule_completed(event: stripe.Event) -> None:
-    pass
-    # data_obj = _get_event_object(event)
-    # subs_schedule = _parse_schedule_object(data_obj)
-
-
-def on_subscription_schedule_created(event: stripe.Event) -> None:
-    pass
-    # data_obj = _get_event_object(event)
-    # subs_schedule = _parse_schedule_object(data_obj)
-
-
-def on_subscription_schedule_expiring(event: stripe.Event) -> None:
-    pass
-    # data_obj = _get_event_object(event)
-    # subs_schedule = _parse_schedule_object(data_obj)
-
-
-def on_subscription_schedule_released(event: stripe.Event) -> None:
-    pass
-    # data_obj = _get_event_object(event)
-    # subs_schedule = _parse_schedule_object(data_obj)
-
-
-def on_subscription_schedule_updated(event: stripe.Event) -> None:
-    pass
-    # data_obj = _get_event_object(event)
-    # subs_schedule = _parse_schedule_object(data_obj)
-
-
-def on_customer_subscription_created(event: stripe.Event) -> None:
-    """Occurs whenever a customer is signed up for a new plan.
-
-    data.object is a subscription"""
-    data_obj = _get_event_object(event)
-    subinfo = _make_customer_subscription_info(data_obj)
-    subinfo.operation = "create"
-    _register_bw_subscription(subinfo)
-
-
 def on_customer_subscription_deleted(event: stripe.Event) -> None:
     """Occurs whenever a customer’s subscription ends.
 
@@ -341,77 +237,24 @@ def on_customer_subscription_deleted(event: stripe.Event) -> None:
     matches an admin-side deactivation (roles, partnerships, org link,
     selected_bw_id, etc.).
     """
-    data_obj = _get_event_object(event)
+    sub = _local_subscription(_get_event_object(event))
+    if sub is not None and sub.business_wall is not None:
+        bw = sub.business_wall
+        close_business_wall_locally(bw, commit=True)
+        info(
+            f"BW {bw.id} closed locally after Stripe subscription "
+            f"{sub.stripe_subscription_id} was deleted."
+        )
+
+
+def _local_subscription(data_obj: Any) -> Subscription | None:
+    """The local subscription matching a Stripe subscription payload."""
     sub_id = _obj_get(data_obj, "id")
-    if sub_id:
-        sub = db.session.execute(
-            sa_select(Subscription).where(Subscription.stripe_subscription_id == sub_id)
-        ).scalar_one_or_none()
-        if sub is not None and sub.business_wall is not None:
-            bw = sub.business_wall
-            close_business_wall_locally(bw, commit=True)
-            info(
-                f"BW {bw.id} closed locally after Stripe subscription "
-                f"{sub_id} was deleted."
-            )
-
-
-def on_customer_subscription_paused(event: stripe.Event) -> None:
-    """Occurs whenever a customer’s subscription is paused.
-
-    Only applies when subscriptions enter status=paused, not when
-    payment collection is paused.
-
-    data.object is a subscription"""
-    data_obj = _get_event_object(event)
-    subinfo = _make_customer_subscription_info(data_obj)
-    subinfo.operation = "pause"
-    _register_bw_subscription(subinfo)
-
-
-def on_customer_subscription_pending_update_applied(event: stripe.Event) -> None:
-    """Occurs whenever a customer’s subscription’s pending
-    update is applied, and the subscription is updated.
-
-    data.object is a subscription"""
-    data_obj = _get_event_object(event)
-    subinfo = _make_customer_subscription_info(data_obj)
-    subinfo.operation = "update"
-    _register_bw_subscription(subinfo)
-
-
-def on_customer_subscription_pending_update_expired(event: stripe.Event) -> None:
-    """Occurs whenever a customer’s subscription’s pending update
-    expires before the related invoice is paid.
-
-    data.object is a subscription"""
-    data_obj = _get_event_object(event)
-    subinfo = _make_customer_subscription_info(data_obj)
-    subinfo.operation = "update"
-    _register_bw_subscription(subinfo)
-
-
-def on_customer_subscription_resumed(event: stripe.Event) -> None:
-    """Occurs whenever a customer’s subscription is no longer paused.
-    Only applies when a status=paused subscription is resumed,
-    not when payment collection is resumed.
-
-    data.object is a subscription"""
-    data_obj = _get_event_object(event)
-    subinfo = _make_customer_subscription_info(data_obj)
-    subinfo.operation = "update"
-    _register_bw_subscription(subinfo)
-
-
-def on_customer_subscription_trial_will_end(event: stripe.Event) -> None:
-    """Occurs three days before a subscription’s trial period is scheduled
-    to end, or when a trial is ended immediately (using trial_end=now).
-
-    data.object is a subscription"""
-    data_obj = _get_event_object(event)
-    subinfo = _make_customer_subscription_info(data_obj)
-    subinfo.operation = "update"
-    _register_bw_subscription(subinfo)
+    if not sub_id:
+        return None
+    return db.session.execute(
+        sa_select(Subscription).where(Subscription.stripe_subscription_id == sub_id)
+    ).scalar_one_or_none()
 
 
 def on_price_created(event: stripe.Event) -> None:
@@ -469,10 +312,15 @@ def _handle_product_event(event: stripe.Event, *, force_inactive: bool = False) 
 
 
 def _subscription_for_invoice_event(event: stripe.Event) -> Subscription | None:
-    """Resolve the local Subscription referenced by an invoice event, via the
-    Stripe subscription id carried on the invoice object."""
+    """Resolve the local Subscription referenced by an invoice event.
+
+    The pinned API version carries the subscription id under
+    `invoice.parent.subscription_details.subscription`.
+    """
     data_obj = _get_event_object(event)
-    sub_id = _obj_get(data_obj, "subscription")
+    parent = event_data_getter(data_obj)("parent")
+    details = event_data_getter(parent)("subscription_details")
+    sub_id = event_data_getter(details)("subscription")
     if not sub_id:
         return None
     return db.session.execute(
@@ -498,8 +346,8 @@ def on_invoice_payment_failed(event: stripe.Event) -> None:
         # A mail failure must never break webhook processing.
         try:
             notify_bw_payment_failed(sub)
-        except Exception as e:
-            warning(f"dunning mail failed for subscription {sub.id}: {e}")
+        except Exception as exc:
+            report_failure(f"dunning mail failed for subscription {sub.id}", exc)
 
 
 def on_invoice_payment_succeeded(event: stripe.Event) -> None:
@@ -517,7 +365,26 @@ def on_invoice_payment_succeeded(event: stripe.Event) -> None:
     sub.past_due_since = None
     if bw is not None:
         bw.status = new_bw_status
+        bw.mirror_on_organisation()
     db.session.commit()
+
+
+def on_customer_subscription_trial_will_end(event: stripe.Event) -> None:
+    """Stripe sends this three days before a trial ends: remind the BW
+    owner that the first invoice follows. Spec: finances §5.5.
+
+    data.object is a subscription."""
+    data_obj = _get_event_object(event)
+    sub = _local_subscription(data_obj)
+    trial_end = _obj_get(data_obj, "trial_end")
+    if sub is None or not trial_end:
+        unmanaged_event(event)
+        return
+    # A mail failure must never break webhook processing.
+    try:
+        notify_bw_trial_ending(sub, datetime.fromtimestamp(trial_end, UTC))
+    except Exception as exc:
+        report_failure(f"trial reminder failed for subscription {sub.id}", exc)
 
 
 def _maybe_suspend_on_unpaid(data_obj) -> None:
@@ -526,12 +393,7 @@ def _maybe_suspend_on_unpaid(data_obj) -> None:
     nightly job. Spec: finances-02 §B."""
     if _obj_get(data_obj, "status") != "unpaid":
         return
-    sub_id = _obj_get(data_obj, "id")
-    if not sub_id:
-        return
-    sub = db.session.execute(
-        sa_select(Subscription).where(Subscription.stripe_subscription_id == sub_id)
-    ).scalar_one_or_none()
+    sub = _local_subscription(data_obj)
     if sub is None:
         return
     sub.status = SubscriptionStatus.PAST_DUE.value
@@ -540,6 +402,7 @@ def _maybe_suspend_on_unpaid(data_obj) -> None:
     bw = sub.business_wall
     if bw is not None and bw.status == BWStatus.ACTIVE.value:
         bw.status = BWStatus.SUSPENDED.value
+        bw.mirror_on_organisation()
     db.session.commit()
 
 
@@ -626,21 +489,26 @@ def on_customer_subscription_updated(event: stripe.Event) -> None:
     """Occurs whenever a subscription changes (e.g., switching from one
     plan to another, or changing the status from trial to active).
 
-    data.object is a subscription"""
+    data.object is a subscription. Records the end of the paid period and
+    a cancellation scheduled from the app or the Stripe portal, and
+    suspends the BW on the `unpaid` status. The payment status itself
+    follows the invoice events."""
     data_obj = _get_event_object(event)
+    sub = _local_subscription(data_obj)
+    if sub is None:
+        unmanaged_event(event)
+        return
+    record_stripe_period(sub, data_obj)
+    db.session.commit()
     _maybe_suspend_on_unpaid(data_obj)
-    subinfo = _make_customer_subscription_info(data_obj)
-    subinfo.operation = "update"
-    _register_bw_subscription(subinfo)
 
 
 def on_checkout_session_completed(event: stripe.Event) -> None:
-    """Activate a BW when a Stripe Checkout Session succeeds.
+    """Activate a BW when a Stripe Checkout Session is paid.
 
-    The Pricing Table embed on the BW activation page passes
-    `client-reference-id=<bw_id>` and `customer-email=<user.email>`, so
-    the session carries the info we need to link the Stripe subscription
-    to the right local BW + Subscription.
+    Also handles `checkout.session.async_payment_succeeded`. The session
+    created by `/BW/checkout` carries `client_reference_id=<bw_id>`, which
+    links the Stripe subscription to the local BW + Subscription.
 
     Idempotent : subsequent calls for the same session id are no-ops.
     """
@@ -660,6 +528,9 @@ def on_checkout_session_completed(event: stripe.Event) -> None:
         return
 
     session_id = get("id")
+    if get("payment_status") not in PAID_CHECKOUT_STATUSES:
+        info(f"checkout session {session_id} not paid yet; waiting for payment")
+        return
     metadata = get("metadata") or {}
     bw_id = get("client_reference_id") or event_data_getter(metadata)("bw_id")
     if not bw_id:
@@ -760,8 +631,6 @@ def _record_article_purchase_from_checkout(data_obj) -> None:
         try:
             generate_justificatif.send(purchase.id)
         except Exception as exc:
-            from app.logging import report_failure
-
             report_failure(
                 f"justificatif: generate_justificatif.send failed "
                 f"(purchase {purchase.id})",
@@ -779,8 +648,6 @@ def _record_article_purchase_from_checkout(data_obj) -> None:
         try:
             notify_gift_beneficiaries(purchase.id)
         except Exception as exc:
-            from app.logging import report_failure
-
             report_failure(
                 f"consultation_gift: notify_gift_beneficiaries failed "
                 f"(purchase {purchase.id})",
@@ -798,348 +665,8 @@ def _record_article_purchase_from_checkout(data_obj) -> None:
         try:
             notify_cession_purchase(purchase.id)
         except Exception as exc:
-            from app.logging import report_failure
-
             report_failure(
                 f"cession_purchase: notify_cession_purchase failed "
                 f"(purchase {purchase.id})",
                 exc,
             )
-
-
-# def _filter_unknown_checkout(data_obj: dict[str, Any]) -> bool:
-#     def _check_pay_status() -> bool:
-#         status = data_obj.get("payment_status", "")
-#         if status != "paid":
-#             warning(f'payment_status: "{status}"')
-#             return False
-#         return True
-
-#     def _check_reference_id() -> bool:
-#         if not data_obj.get("client_reference_id"):
-#             warning("no client_reference_id")
-#             return False
-#         return True
-
-#     def _check_subscription() -> bool:
-#         if not data_obj.get("subscription"):
-#             warning("no subscription id")
-#             return False
-#         return True
-
-#     return _check_pay_status() and _check_reference_id() and _check_subscription()
-
-
-def _make_subscription_info(data_obj: dict[str, Any]) -> SubscriptionInfo:
-    subinfo = SubscriptionInfo()
-    # print("//////// data_obj", file=sys.stderr)
-    # print(data_obj, file=sys.stderr)
-    subinfo.customer_email = data_obj["customer_email"]
-    subinfo.payment_status = data_obj["payment_status"]
-    subinfo.client_reference_id = data_obj["client_reference_id"]
-    subinfo.invoice_id = data_obj["invoice"]
-    subinfo.subscription_id = data_obj["subscription"]
-    subinfo.currency = data_obj["currency"]
-    subinfo.amount_total = Decimal(data_obj["amount_total"]) / 100
-    return subinfo
-
-
-def _get_bw_type_from_product(product: stripe.Product) -> str:
-    """Identify the BW type from Stripe product metadata."""
-    metadata = _stripe_object_to_dict(product.metadata) or {}
-
-    # New format: "reference": "BW4PR", "BW4T-GE", etc.
-    bw_reference = metadata.get("reference")
-    if bw_reference:
-        from app.modules.bw.bw_activation.config import BWTYPE_ALLOWED_PRODUCTS
-
-        for bw_type, products in BWTYPE_ALLOWED_PRODUCTS.items():
-            if bw_reference in products:
-                return str(bw_type)
-
-    # Old deprecated format fallback: "BW": "media", "agency", "com"
-    bw = str(metadata.get("BW", "other")).lower()
-    if bw == "agency":
-        return str(BWType.PR.value)
-    if bw == "media":
-        return str(BWType.MEDIA.value)
-    if bw == "com":
-        return str(BWType.PR.value)
-
-    return str(BWType.MEDIA.value)
-
-
-def _stripe_object_to_dict(obj: Any) -> dict:
-    """Convert a Stripe object or dict to a plain dict."""
-    if obj is None:
-        return {}
-    to_dict = getattr(obj, "to_dict", None)
-    if callable(to_dict):
-        return to_dict()
-    if isinstance(obj, dict):
-        return dict(obj)
-    return {}
-
-
-def extract_subscription_plan(data_obj: Any) -> Any:
-    """Pull the `plan` dict out of a Stripe `subscription` payload.
-
-    Stripe sends `plan` at the top level on legacy payloads, and nests
-    it inside `items.data[0].plan` on newer ones. The fallback makes
-    `_check_subscription_product` work with both shapes.
-
-    Pure : returns the dict (or None) without touching any I/O.
-    """
-    get = event_data_getter(data_obj)
-    plan = get("plan")
-    if plan:
-        return plan
-    items_container = get("items") or {}
-    items_get = event_data_getter(items_container)
-    items = items_get("data") or []
-    if items:
-        first = items[0]
-        return event_data_getter(first)("plan")
-    return None
-
-
-def extract_subscription_period(
-    data_obj: Any,
-) -> tuple[int | None, int | None]:
-    """Pull `(current_period_start, current_period_end)` out of a
-    Stripe `subscription` payload.
-
-    Same dual-shape rule as the plan : top-level first, then fall
-    back to `items[0]`. Returns `(0, 0)` when the fallback fires but
-    the items dict still lacks the keys — matches the legacy
-    behaviour the orchestrator relies on (the `_make_customer_subscription_info`
-    path doesn't tolerate None there).
-
-    Pure.
-    """
-    get = event_data_getter(data_obj)
-    start = get("current_period_start")
-    end = get("current_period_end")
-    if start is not None and end is not None:
-        return start, end
-
-    items_container = get("items") or {}
-    items_get = event_data_getter(items_container)
-    items = items_get("data") or []
-    if items:
-        first = items[0]
-        first_get = event_data_getter(first)
-        return first_get("current_period_start", 0), first_get("current_period_end", 0)
-    return start, end
-
-
-def _check_subscription_product(
-    data_obj: dict[str, Any], subinfo: SubscriptionInfo
-) -> bool:
-    plan = extract_subscription_plan(data_obj)
-
-    if not plan:
-        warning(f"no plan found in Stripe subscription {subinfo.subscription_id}")
-        return False
-
-    plan_get = event_data_getter(plan)
-    subinfo.price_id = plan_get("id")
-    subinfo.nickname = plan_get("nickname")
-    subinfo.interval = plan_get("interval")
-    subinfo.product_id = plan_get("product")
-
-    product = retrieve_product(subinfo.product_id)
-    if not product:
-        warning(f"unknown Stripe product {subinfo.product_id}")
-        return False
-
-    subinfo.bw_type = _get_bw_type_from_product(product)
-    subinfo.name = product.name
-
-    data_get = event_data_getter(data_obj)
-    latest_invoice_id = data_get("latest_invoice")
-    if latest_invoice_id:
-        latest_invoice = retrieve_invoice(latest_invoice_id)
-        if latest_invoice:
-            invoice_get = event_data_getter(latest_invoice)
-            subinfo.latest_invoice_url = invoice_get("hosted_invoice_url") or ""
-
-    info(
-        f"Stripe subscription for BW {subinfo.subscription_id}",
-        f"type: {subinfo.bw_type}",
-        f'"{subinfo.name}"',
-    )
-    return True
-
-
-def _make_customer_subscription_info(
-    data_obj: dict[str, Any],
-) -> SubscriptionInfo | None:
-    subinfo = SubscriptionInfo()
-    # info(pformat(data_obj))
-
-    data_get = event_data_getter(data_obj)
-
-    # security
-    if data_get("object") != "subscription":
-        msg = f"Not a Subscription {data_obj}"
-        raise ValueError(msg)
-
-    subinfo.subscription_id = data_get("id")
-    customer_id = data_get("customer")
-    customer = retrieve_customer(customer_id)
-    if customer is None:
-        warning(f"Stripe customer {customer_id} not retrievable")
-        return None
-    customer_get = event_data_getter(customer)
-    subinfo.customer_email = customer_get("email")
-    metadata = data_get("metadata") or {}
-    subinfo.client_reference_id = event_data_getter(metadata)("bw_id", "")
-
-    if not _check_subscription_product(data_obj, subinfo):
-        return None
-
-    # data_obj is a stripe.Subscription
-    subinfo.created = data_get("created", 0)
-
-    subinfo.current_period_start, subinfo.current_period_end = (
-        extract_subscription_period(data_obj)
-    )
-
-    subinfo.quantity = data_get("quantity", 1)
-    # On status:
-    #
-    # Possible values are incomplete, incomplete_expired, trialing, active,
-    # past_due, canceled, unpaid, or paused.
-    #
-    # For collection_method=charge_automatically a subscription moves into
-    # incomplete if the initial payment attempt fails. A subscription in
-    # this status can only have metadata and default_source updated. Once
-    # the first invoice is paid, the subscription moves into an active status.
-    # If the first invoice is not paid within 23 hours, the subscription
-    # transitions to incomplete_expired. This is a terminal status, the open
-    # invoice will be voided and no further invoices will be generated.
-    #
-    # A subscription that is currently in a trial period is trialing and
-    # moves to active when the trial period is over.
-    #
-    # A subscription can only enter a paused status when a trial ends
-    # without a payment method. A paused subscription doesn’t generate
-    # invoices and can be resumed after your customer adds their payment
-    # method. The paused status is different from pausing collection, which
-    # still generates invoices and leaves the subscription’s status unchanged.
-    #
-    # If subscription collection_method=charge_automatically, it becomes
-    # past_due when payment is required but cannot be paid (due to failed
-    # payment or awaiting additional user actions). Once Stripe has exhausted
-    # all payment retry attempts, the subscription will become canceled or
-    # unpaid (depending on your subscriptions settings).
-    #
-    # If subscription collection_method=send_invoice it becomes past_due when
-    # its invoice is not paid by the due date, and canceled or unpaid if it
-    # is still not paid by an additional deadline after that. Note that when
-    # a subscription has a status of unpaid, no subsequent invoices will be
-    # attempted (invoices will be created, but then immediately automatically
-    # closed). After receiving updated payment information from a customer,
-    # you may choose to reopen and pay their closed invoices.
-    subinfo.status = data_obj["status"] == "active"
-    subinfo.stripe_subscription_status = data_obj["status"]
-
-    _log_subscription_subinfo(subinfo)
-    return subinfo
-
-
-def _log_subscription_subinfo(subinfo: SubscriptionInfo) -> None:
-    """Log Business Wall subscription details."""
-    info(
-        f"BW subscription by: {subinfo.customer_email}\n"
-        f"    subscription: {subinfo.subscription_id}"
-        f"    bw_type: {subinfo.bw_type}"
-        f"    quantity: {subinfo.quantity}"
-        f"    status: {subinfo.status}"
-    )
-
-
-def _register_bw_subscription(subinfo: SubscriptionInfo | None) -> None:
-    """Mirror a subscription onto the organisation of its Business Wall."""
-    if not subinfo:
-        return
-
-    bw = _find_subscribed_bw(subinfo)
-    if bw is None:
-        warning(f"no Business Wall for Stripe subscription {subinfo.subscription_id}")
-        return
-
-    org = db.session.get(Organisation, bw.organisation_id)
-    if org is None:
-        warning(f"Business Wall {bw.id} has no organisation")
-        return
-
-    _update_organisation_subscription_info(org, subinfo)
-    db.session.commit()
-
-
-def _find_subscribed_bw(subinfo: SubscriptionInfo) -> BusinessWall | None:
-    """The Business Wall the subscription was bought for.
-
-    Found through the `Subscription` row checkout linked, else through
-    the `bw_id` our own checkout puts in the subscription metadata.
-    Never through the customer's email, which whoever pays types in.
-    """
-    sub = db.session.execute(
-        sa_select(Subscription).where(
-            Subscription.stripe_subscription_id == subinfo.subscription_id
-        )
-    ).scalar_one_or_none()
-    if sub is not None:
-        return sub.business_wall
-    try:
-        bw_id = UUID(subinfo.client_reference_id)
-    except ValueError:
-        return None
-    return db.session.get(BusinessWall, bw_id)
-
-
-def _update_organisation_subscription_info(
-    org: Organisation,
-    subinfo: SubscriptionInfo,
-) -> None:
-    """Update organization attributes based on subscription info."""
-    # bw_type now directly contains the BWType value
-    org.bw_active = subinfo.bw_type
-    org.active = subinfo.status
-
-    db.session.merge(org)
-    db.session.commit()
-
-    op_text = "subscribed to" if subinfo.operation == "create" else "updated"
-    info(
-        f"Organisation {org.name} {op_text} BW of type: {org.bw_active} "
-        f"(qty: {subinfo.quantity})"
-    )
-
-
-# def _guess_bw_type(user: User, org: Organisation) -> BWTypeEnum:
-#     # Get profile code from user directly
-#     profile = user.profile
-#     profile_code_str = profile.profile_code
-#     if profile_code_str:
-#         try:
-#             profile_code = ProfileEnum[profile_code_str]
-#         except KeyError:
-#             # should never happen
-#             profile_code = ProfileEnum.XP_IND
-#     else:
-#         # should never happen
-#         profile_code = ProfileEnum.XP_IND
-
-#     possible_bw = PROFILE_CODE_TO_BW_TYPE.get(profile_code, [])
-#     if not possible_bw:
-#         return BWTypeEnum.ORGANISATION
-#     if len(possible_bw) == 1:
-#         return possible_bw[0]
-#     # here the only double possibility is:
-#     # [BWTypeEnum.MEDIA, BWTypeEnum.AGENCY]
-#     if org.bw_active == BWType.PR.value:
-#         return BWTypeEnum.AGENCY
-#     return BWTypeEnum.MEDIA

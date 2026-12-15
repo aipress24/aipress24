@@ -82,7 +82,7 @@ class TestResolveHandlerKnownEvents:
             ),
             (
                 "customer.subscription.created",
-                "on_customer_subscription_created",
+                "unmanaged_event",
             ),
             (
                 "customer.subscription.deleted",
@@ -94,11 +94,11 @@ class TestResolveHandlerKnownEvents:
             ),
             (
                 "customer.subscription.paused",
-                "on_customer_subscription_paused",
+                "unmanaged_event",
             ),
             (
                 "customer.subscription.resumed",
-                "on_customer_subscription_resumed",
+                "unmanaged_event",
             ),
             (
                 "customer.subscription.trial_will_end",

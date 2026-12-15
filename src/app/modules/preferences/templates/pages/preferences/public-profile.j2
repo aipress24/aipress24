@@ -17,7 +17,10 @@
         refresh_groups() {
             if (this.loading) return;
             this.loading = true;
-            fetch(`/kyc/profil_groups/${this.new_level}`)
+            fetch(`/kyc/profil_groups/${this.new_level}`, {
+                method: 'POST',
+                body: new FormData(this.$refs.levelForm),
+            })
                 .then(res => res.json())
                 .then(data => {
                     this.profile_data = data;
@@ -32,6 +35,7 @@
     }"
     x-init="refresh_groups()"
 >
+    <form x-ref="levelForm" hidden>{{ level_form.hidden_tag() }}</form>
     <div>
         <h2 class="pb-6">Visibilité de votre profil public</h2>
 

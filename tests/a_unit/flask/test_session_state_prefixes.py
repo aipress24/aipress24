@@ -75,6 +75,16 @@ def test_clear_per_user_session_state_drops_bw_and_module_keys(app):
         assert session.get("unrelated_system_key") == "keep_me"
 
 
+def test_the_kyc_answers_of_an_anonymous_visitor_are_dropped(app):
+    """`session_id` points at the wizard's answers in `ses_session`."""
+    with app.test_request_context():
+        session["session_id"] = "previous-visitor"
+
+        _clear_per_user_session_state(app)
+
+        assert "session_id" not in session
+
+
 def test_every_module_prefix_that_stores_state_is_cleared():
     """A prefix used by a module's session keys but absent here means
     that module's state outlives its owner."""

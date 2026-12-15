@@ -6,9 +6,15 @@ from __future__ import annotations
 
 from app.models.parrainage_email_log import ParrainageEmailLog
 
-from .groups import Group, group_exclusions_table, group_members_table
+from .groups import (
+    PUBLIC_PRIVACY,
+    Group,
+    group_exclusions_table,
+    group_members_table,
+)
 
 __all__ = [
+    "PUBLIC_PRIVACY",
     "Group",
     "ParrainageEmailLog",
     "group_exclusions_table",

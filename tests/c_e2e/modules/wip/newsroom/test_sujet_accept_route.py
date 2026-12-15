@@ -15,13 +15,13 @@ from unittest.mock import patch
 
 import pytest
 
-from app.enums import BWStatus, RoleEnum
+from app.enums import BWRoleType, BWStatus, InvitationStatus, RoleEnum
 from app.flask.extensions import db
 from app.flask.routing import url_for
 from app.models.auth import KYCProfile, Role, User
 from app.models.lifecycle import PublicationStatus
 from app.models.organisation import Organisation
-from app.modules.bw.bw_activation.models import BusinessWall
+from app.modules.bw.bw_activation.models import BusinessWall, RoleAssignment
 from app.modules.wip.models.newsroom.commande import Commande
 from app.modules.wip.models.newsroom.sujet import Sujet
 from app.services.notifications._models import Notification
@@ -583,6 +583,166 @@ class TestSujetPublisherTextOnEdit:
             "the rédac chef's own org must NOT leak into the "
             "'Publié pour le compte de' header (#0132 point 3)"
         )
+
+
+class TestSujetEditRights:
+    """The author edits an open sujet, and so does the rédac chef of the
+    target media, who may reframe a received sujet before accepting it."""
+
+    def test_author_opens_the_edit_form(
+        self, app: Flask, db_session: Session, test_org, author_journalist: User
+    ):
+        sujet = _make_sujet(
+            db_session,
+            owner_id=author_journalist.id,
+            media_id=test_org.id,
+            status=PublicationStatus.DRAFT,
+        )
+        db_session.commit()
+
+        client = make_authenticated_client(app, author_journalist)
+        response = client.get(url_for("SujetsWipView:edit", id=sujet.id))
+
+        assert response.status_code == 200
+        assert "Topic title" in response.data.decode()
+
+    def test_redac_chef_opens_the_edit_form(
+        self,
+        app: Flask,
+        db_session: Session,
+        test_org: Organisation,
+        redac_chef: User,
+        author: User,
+    ):
+        sujet = _make_sujet(db_session, owner_id=author.id, media_id=test_org.id)
+        db_session.commit()
+
+        client = make_authenticated_client(app, redac_chef)
+        response = client.get(
+            url_for("SujetsWipView:edit", id=sujet.id), follow_redirects=False
+        )
+
+        assert response.status_code == 200
+        assert "Topic title" in response.data.decode()
+
+    def test_author_saves_their_own_sujet(
+        self, app: Flask, db_session: Session, author_journalist, monkeypatch
+    ):
+        media = author_journalist.organisation
+        sujet = _make_sujet(
+            db_session,
+            owner_id=author_journalist.id,
+            media_id=media.id,
+            status=PublicationStatus.DRAFT,
+        )
+        db_session.commit()
+
+        _post_sujet_rewrite(app, author_journalist, sujet, media, monkeypatch)
+
+        db_session.expire_all()
+        assert db_session.get(Sujet, sujet.id).titre == "Rewritten title"
+
+    def test_redac_chef_reframes_a_received_sujet(
+        self,
+        app: Flask,
+        db_session: Session,
+        test_org: Organisation,
+        redac_chef: User,
+        author: User,
+        monkeypatch,
+    ):
+        sujet = _make_sujet(db_session, owner_id=author.id, media_id=test_org.id)
+        db_session.commit()
+
+        _post_sujet_rewrite(app, redac_chef, sujet, test_org, monkeypatch)
+
+        db_session.expire_all()
+        assert db_session.get(Sujet, sujet.id).titre == "Rewritten title"
+
+
+_SUJET_FORM_VALUES = {
+    "genre": "Angle / Analyse",
+    "section": "Actualités / À la une",
+    "topic": "Agriculture, alimentation / Agriculture biologique",
+    "sector": "Agriculture & alimentation / Agriculture bio, durable & raisonnée",
+}
+
+
+def _post_sujet_rewrite(app, user, sujet, media_org, monkeypatch) -> None:
+    """Submit a complete, valid sujet form that rewrites `sujet`.
+
+    The test database carries no vocabularies, so the select fields are
+    given the submitted values as their only choices.
+    """
+    monkeypatch.setattr(
+        "app.flask.lib.wtforms.fields.rich_select.get_choices",
+        lambda key: [_SUJET_FORM_VALUES.get(key, "France")],
+    )
+    client = make_authenticated_client(app, user)
+    client.post(
+        url_for("SujetsWipView:post"),
+        data={
+            "_action": "submit",
+            "id": str(sujet.id),
+            "titre": "Rewritten title",
+            "contenu": "Rewritten",
+            **_SUJET_FORM_VALUES,
+            "media_id": str(media_org.id),
+            "pays_zip_ville": "France",
+            "pays_zip_ville_detail": "01090 Guéreins",
+            "date_limite_validite": "2026-12-31 00:00:00",
+            "date_parution_prevue": "2027-02-15 00:00:00",
+        },
+        follow_redirects=False,
+    )
+
+
+class TestSujetAcceptanceGate:
+    """The acceptance route applies the same gate as the acceptance
+    service: a rédac chef who is a member of the target media."""
+
+    def test_an_outside_bw_manager_cannot_accept(
+        self,
+        app: Flask,
+        db_session: Session,
+        test_org: Organisation,
+        redac_chef: User,
+        author: User,
+    ):
+        role = db_session.query(Role).filter_by(name=RoleEnum.PRESS_MEDIA.name).one()
+        other_org = Organisation(name="Agency elsewhere")
+        db_session.add(other_org)
+        db_session.flush()
+        outsider = User(
+            email="bwmi-outside@example.com",
+            first_name="Out",
+            last_name="Sider",
+            active=True,
+        )
+        outsider.profile = KYCProfile(profile_code="PM_DIR")
+        outsider.organisation = other_org
+        outsider.organisation_id = other_org.id
+        outsider.roles.append(role)
+        db_session.add(outsider)
+        db_session.flush()
+        db_session.add(
+            RoleAssignment(
+                business_wall_id=test_org.bw_id,
+                user_id=outsider.id,
+                role_type=BWRoleType.BWMI.value,
+                invitation_status=InvitationStatus.ACCEPTED.value,
+            )
+        )
+        sujet = _make_sujet(db_session, owner_id=author.id, media_id=test_org.id)
+        db_session.commit()
+        sujet_id = sujet.id
+
+        client = make_authenticated_client(app, outsider)
+        _submit_commande_from_sujet(client, sujet, test_org, author)
+
+        db_session.expire_all()
+        assert db_session.get(Sujet, sujet_id).status == PublicationStatus.PUBLIC
+        assert db_session.query(Commande).filter_by(titre="Topic title").all() == []
 
 
 class TestSujetAuthorMiniCardOnDetail:

@@ -8,26 +8,25 @@ Drives `stripe/views/webhook.py:on_received_event` for every
 `event.type` listed in `_EVENT_HANDLER_NAMES` plus an unmanaged
 type. The handlers themselves are exercised :
 
-- `subscription_schedule.*` (7 types) — handler bodies are
-  `pass`-only ; covering these proves the dispatch routing
+- `subscription_schedule.*` (7 types) — registered as
+  `unmanaged_event` ; covering these proves the dispatch routing
   (`_EVENT_HANDLER_NAMES` lookup + `globals()[handler_name]`)
   works for each registered event type.
-- `unmanaged_event` — fired with an arbitrary type
-  (`invoice.payment_succeeded`) ; covers the fallback branch.
+- `unmanaged_event` — reached by `invoice.payment_succeeded`
+  for a subscription the app does not know.
 - `checkout.session.completed` with `mode=subscription` and
   missing/invalid `bw_id` — covers the early-return warnings
   in `on_checkout_session_completed` (UUID parse fail, BW
   lookup miss).
 
-`customer.subscription.*` (8 types) require a real
-`retrieve_customer` Stripe API call ; not covered here. They
-need a Customer-object monkey-patch (future Sprint).
+`customer.subscription.*` (8 types) — `updated` and `deleted`
+look the subscription up locally, the others are registered as
+`unmanaged_event`; none calls Stripe.
 
 Drives end-to-end :
 - `stripe.views.webhook.webhooks` (POST /webhook handler).
 - `stripe.views.webhook.on_received_event` (dispatch).
 - `stripe.views.webhook._EVENT_HANDLER_NAMES` (full table).
-- 7 `on_subscription_schedule_*` handlers.
 - `on_checkout_session_completed` early-return branches.
 - `unmanaged_event` (fallback).
 """
@@ -39,7 +38,7 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import Page
 
-# All `subscription_schedule.*` types — handlers are pass-only.
+# All `subscription_schedule.*` types — registered as `unmanaged_event`.
 # Firing each proves the dispatch lookup works.
 _SCHEDULE_EVENT_TYPES: list[str] = [
     "subscription_schedule.aborted",
@@ -56,11 +55,11 @@ _SCHEDULE_EVENT_TYPES: list[str] = [
 def test_webhook_subscription_schedule_event_returns_200(
     page: Page, base_url: str, event_type: str
 ) -> None:
-    """All `subscription_schedule.*` events dispatch to their pass
-    handler and the webhook returns 200.
+    """All `subscription_schedule.*` events dispatch to
+    `unmanaged_event` and the webhook returns 200.
 
     Uses the synthetic-mode `fire-webhook` helper with a fake
-    `bw_id` (the schedule handlers don't read the object, so any
+    `bw_id` (`unmanaged_event` doesn't read the object, so any
     payload works)."""
     fire_resp = page.request.post(
         f"{base_url}/debug/stripe/fire-webhook",
@@ -85,12 +84,9 @@ def test_webhook_subscription_schedule_event_returns_200(
     )
 
 
-# All `customer.subscription.*` types — handlers call
-# `_make_customer_subscription_info` (which itself calls
-# `retrieve_customer`, `retrieve_product`, `retrieve_invoice`).
-# These retrievers are mocked at extension load time
-# (`_patched_customer_retrieve` etc), so any synthetic
-# Subscription-shaped event drives the handler's full body.
+# All `customer.subscription.*` types. `updated` and `deleted` look
+# the synthetic subscription id up locally and find nothing; the others
+# go to `unmanaged_event`.
 _CUSTOMER_SUB_EVENT_TYPES: list[str] = [
     "customer.subscription.created",
     "customer.subscription.deleted",
@@ -107,25 +103,14 @@ _CUSTOMER_SUB_EVENT_TYPES: list[str] = [
 def test_webhook_customer_subscription_event_returns_200(
     page: Page, base_url: str, event_type: str
 ) -> None:
-    """All `customer.subscription.*` events drive their handler
-    end-to-end (`_make_customer_subscription_info` →
-    `_check_subscription_product` → mocked `retrieve_*` calls →
-    `_register_bw_subscription` warning branch since the synthetic
-    customer email doesn't match a real user).
-
-    Webhook returns 200. Coverage gain : ~120 stmts in
-    `stripe/views/webhook.py` previously uncovered."""
+    """All `customer.subscription.*` events reach their handler and
+    the webhook returns 200: the synthetic subscription id matches
+    no local subscription, so nothing changes."""
     fire_resp = page.request.post(
         f"{base_url}/debug/stripe/fire-webhook",
         form={
             "synthetic": "1",
             "event_type": event_type,
-            # Customer ID is propagated to the synthetic
-            # `retrieve_customer` mock (returns email
-            # `<id>@mock-stripe.invalid`). Since no user with that
-            # email exists, `_register_bw_subscription` logs the
-            # « no user found » warning and returns — covering
-            # that branch too.
         },
     )
     assert fire_resp.status == 200, (
@@ -142,11 +127,9 @@ def test_webhook_customer_subscription_event_returns_200(
 
 
 def test_webhook_unmanaged_event_type_returns_200(page: Page, base_url: str) -> None:
-    """An event type not in `_EVENT_HANDLER_NAMES` falls through to
-    `unmanaged_event` and the webhook returns 200.
-
-    Covers the dispatcher's fallback branch
-    (`on_received_event` else clause)."""
+    """`invoice.payment_succeeded` for a subscription the app does
+    not know falls through to `unmanaged_event` and the webhook
+    returns 200."""
     fire_resp = page.request.post(
         f"{base_url}/debug/stripe/fire-webhook",
         form={

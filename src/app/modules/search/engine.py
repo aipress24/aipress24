@@ -24,7 +24,7 @@ from wesh.query import And, Or, Term
 from .schema import SCHEMA
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     from svcs import Container
     from wesh.backends.filedb.filestore import Storage
@@ -80,21 +80,9 @@ class SearchEngine:
         """Insert or update a document. The schema's ``id`` field is
         ``unique=True``, so wesh replaces an existing doc with the same id.
         """
-        self.bulk_upsert([doc])
-
-    def bulk_upsert(self, docs) -> None:
-        """Upsert many documents under a single writer transaction.
-
-        Use this on the rebuild path: opening one writer + committing
-        once per N docs is orders of magnitude faster than calling
-        ``upsert`` N times. ``docs`` is iterated lazily — pass a
-        generator and we'll stream through it without loading the
-        whole batch into memory.
-        """
         ix = self._get_index()
         with ix.writer() as w:
-            for doc in docs:
-                w.update_document(**doc)
+            w.update_document(**doc)
 
     def delete(self, doc_id: str) -> None:
         """Remove a document by composite id (``"<type>:<pk>"``). No-op
@@ -104,18 +92,22 @@ class SearchEngine:
         with ix.writer() as w:
             w.delete_by_term("id", doc_id)
 
-    def reset(self) -> None:
-        """Drop every document from the index, keeping the schema.
+    def replace_all(self, docs: Iterable[dict[str, Any]]) -> None:
+        """Make ``docs`` the whole content of the index, in one commit.
 
-        Used by ``flask search rebuild`` to start from a clean slate
-        before re-walking the database. Cheaper than dropping and
-        recreating the storage tables.
+        Searches see the previous content until the commit; if ``docs``
+        raises, the writer is cancelled and the index is left as it was.
+        ``docs`` is iterated lazily.
         """
-        from wesh.writing import CLEAR
-
         ix = self._get_index()
-        writer = ix.writer()
-        writer.commit(mergetype=CLEAR)
+        with ix.writer() as w:
+            with w.reader() as reader:
+                stale = {fields["id"] for fields in reader.all_stored_fields()}
+            for doc in docs:
+                w.update_document(**doc)
+                stale.discard(doc["id"])
+            for doc_id in stale:
+                w.delete_by_term("id", doc_id)
 
     def optimize(self) -> None:
         """Merge the index into one segment: a search costs one lookup per

@@ -22,6 +22,7 @@ from wtforms import (
 )
 
 from app.flask.extensions import db
+from app.flask.sqla import get_public_obj
 from app.lib.urls import is_web_url
 from app.lib.utils import strip_taxonomy_prefix
 from app.models.auth import User
@@ -38,7 +39,6 @@ from app.modules.biz.views._offers_common import (
     default_new_offer_status,
     emitter_org_id_for,
     euros_to_cents,
-    get_offer_or_404,
     get_user_application,
     handle_apply,
     list_applications,
@@ -502,7 +502,7 @@ def _job_detail_fields(job: JobOffer) -> list[dict[str, str]]:
 
 @blueprint.route("/jobs/<int:id>")
 def jobs_detail(id: int):
-    job = get_offer_or_404(JobOffer, id)
+    job = get_public_obj(id, JobOffer)
     user = cast(User, g.user)
 
     user_application = None
@@ -521,7 +521,7 @@ def jobs_detail(id: int):
 
 @blueprint.route("/jobs/<int:id>/apply", methods=["POST"])
 def jobs_apply(id: int):
-    job = get_offer_or_404(JobOffer, id)
+    job = get_public_obj(id, JobOffer)
     cv_url = (request.form.get("cv_url") or "").strip()
     if cv_url and not is_web_url(cv_url, schemes=CV_URL_SCHEMES):
         flash("Le lien vers votre CV doit commencer par https://.", "error")
@@ -531,7 +531,7 @@ def jobs_apply(id: int):
 
 @blueprint.route("/jobs/<int:id>/applications")
 def jobs_applications(id: int):
-    job = get_offer_or_404(JobOffer, id)
+    job = get_public_obj(id, JobOffer)
     require_owner(job)
     return render_template(
         "pages/jobs/applications.j2",
@@ -543,7 +543,7 @@ def jobs_applications(id: int):
 
 @blueprint.route("/jobs/<int:id>/applications/<int:app_id>/select", methods=["POST"])
 def jobs_application_select(id: int, app_id: int):
-    job = get_offer_or_404(JobOffer, id)
+    job = get_public_obj(id, JobOffer)
     return update_application_status(
         job, app_id, ApplicationStatus.SELECTED, ".jobs_applications"
     )
@@ -551,7 +551,7 @@ def jobs_application_select(id: int, app_id: int):
 
 @blueprint.route("/jobs/<int:id>/applications/<int:app_id>/reject", methods=["POST"])
 def jobs_application_reject(id: int, app_id: int):
-    job = get_offer_or_404(JobOffer, id)
+    job = get_public_obj(id, JobOffer)
     return update_application_status(
         job, app_id, ApplicationStatus.REJECTED, ".jobs_applications"
     )
@@ -559,5 +559,5 @@ def jobs_application_reject(id: int, app_id: int):
 
 @blueprint.route("/jobs/<int:id>/fill", methods=["POST"])
 def jobs_fill(id: int):
-    job = get_offer_or_404(JobOffer, id)
+    job = get_public_obj(id, JobOffer)
     return mark_filled(job, ".jobs_detail")

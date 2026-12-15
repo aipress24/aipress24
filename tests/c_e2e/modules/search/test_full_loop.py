@@ -34,6 +34,7 @@ from wesh.backends.filedb.filestore import RamStorage
 
 from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
+from app.modules.search import receivers
 from app.modules.search.engine import SearchEngine
 from app.modules.search.receivers import _reindex_article
 from app.modules.wire.models import ArticlePost
@@ -116,6 +117,7 @@ class TestSignalToEngineLoop:
             # expects a real wip Article model — that's not what we're
             # testing here.
             _reindex_article(SimpleNamespace(id=12345))
+            db_session.commit()
 
             # Message should now be on the broker.
             message = _drain_one(stub_broker)
@@ -129,6 +131,47 @@ class TestSignalToEngineLoop:
             hits = test_engine.search("distributed systems")
             assert len(hits) == 1
             assert hits[0]["title"] == "Full loop article"
+
+    @pytest.mark.parametrize(
+        ("receiver", "source_type"),
+        [
+            (receivers._reindex_article, "article"),
+            (receivers._reindex_press_release, "press_release"),
+            (receivers._reindex_event, "event"),
+            (receivers._reindex_marketplace, "marketplace"),
+            (receivers._reindex_wall_post, "wall_post"),
+            (receivers._reindex_user, "user"),
+            (receivers._reindex_organisation, "organisation"),
+        ],
+    )
+    def test_the_job_is_queued_once_the_transaction_commits(
+        self, app, db_session, stub_broker, receiver, source_type
+    ):
+        """The broker writes on its own connection: a job queued before the
+        commit can read the rows as they were before the change."""
+        with app.test_request_context():
+            db_session.add(User(email="pending@example.com"))
+            db_session.flush()
+            receiver(SimpleNamespace(id=42))
+            assert stub_broker.queues["default"].qsize() == 0
+
+            db_session.commit()
+
+            message = _drain_one(stub_broker)
+            assert tuple(message.args) == (source_type, 42)
+            assert stub_broker.queues["default"].qsize() == 0
+
+    def test_the_job_is_queued_at_once_when_nothing_awaits_a_commit(
+        self, app, db_session, stub_broker
+    ):
+        """Some views emit the signal after their own commit."""
+        with app.test_request_context():
+            db_session.add(User(email="committed@example.com"))
+            db_session.commit()
+
+            receivers._reindex_wall_post(SimpleNamespace(id=7))
+
+            assert tuple(_drain_one(stub_broker).args) == ("wall_post", 7)
 
     def test_search_receiver_is_connected_to_article_published(self):
         """The search receiver must be subscribed to the domain signal

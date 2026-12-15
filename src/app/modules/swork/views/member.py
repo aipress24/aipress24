@@ -6,9 +6,9 @@
 
 from __future__ import annotations
 
-import random
 from typing import ClassVar
 
+import sqlalchemy as sa
 from flask import Response, g, make_response, redirect, render_template, request
 from flask.views import MethodView
 from sqlalchemy.orm import selectinload
@@ -27,6 +27,9 @@ from app.modules.swork.posts import (
     get_member_years,
 )
 from app.modules.swork.views._common import MEMBER_TABS, UserVM, filter_email_mobile
+
+# How many followers the aside of the full page shows, picked at random.
+FOLLOWERS_SAMPLE_SIZE = 5
 
 
 class MemberDetailView(MethodView):
@@ -69,6 +72,9 @@ class MemberDetailView(MethodView):
         """Render full member page."""
         ctx = self._build_context(user, active_tab)
         ctx["title"] = f"{user.last_name}, {user.first_name}"
+        ctx["followers_sample"] = ctx["profile"].get_followers(
+            limit=FOLLOWERS_SAMPLE_SIZE, order_by=sa.func.random()
+        )
         return render_template("pages/member.j2", **ctx)
 
     def _render_tab(self, user: User, active_tab: str) -> str:
@@ -92,21 +98,10 @@ class MemberDetailView(MethodView):
         from app.modules.kyc.views import public_info_context
 
         user_vm = UserVM(user)
-
-        followers = user_vm.followers
-        if len(followers) > 5:
-            followers_sample = random.sample(followers, 5)
-        else:
-            followers_sample = followers
-
         mask_fields = filter_email_mobile(g.user, user)
         context = public_info_context(user, mask_fields)
 
-        # Bug #0093: surface the publications count on the
-        # "Publications" tab (e.g. "Publications (1)"), mirroring the
-        # organisation page. The count reuses `get_posts()` so it is
-        # always consistent with the list the tab actually renders.
-        posts_count = len(user_vm.get_posts())
+        posts_count = user_vm.count_posts()
         # Ticket #0195 — Press Book count (PAID JUSTIFICATIF articles
         # owned by the user). Computed lazily so the tab label stays
         # honest.
@@ -117,7 +112,7 @@ class MemberDetailView(MethodView):
 
         messages_count = count_member_posts(user)
         press_book_count = count_user_press_book(user.id)
-        press_book = list_user_press_book(user.id)
+        press_book = list_user_press_book(user.id) if active_tab == "press-book" else []
 
         def _tab_label(tab):
             if tab["id"] == "publications" and posts_count:
@@ -135,7 +130,6 @@ class MemberDetailView(MethodView):
                 "profile": user_vm,
                 "tabs": tabs,
                 "active_tab": active_tab,
-                "followers_sample": followers_sample,
                 "press_book": press_book,
             }
         )

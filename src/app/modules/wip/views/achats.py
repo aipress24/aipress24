@@ -20,7 +20,7 @@ from flask import g, render_template, send_file, url_for
 from odsgenerator import odsgenerator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, NotFound
 
 from app.enums import PurchaseStatus, RoleEnum, purchase_product_label
 from app.flask.extensions import db
@@ -130,14 +130,13 @@ def generate_month_achats_ods(user: User, month_key: str, scope: str = "user") -
         scope: "user" (mes achats éditoriaux) or "org" (achats de mon organisation).
     """
     try:
-        year_str, month_str = month_key.split("-")
-        year, month = int(year_str), int(month_str)
-    except (ValueError, AttributeError):
-        year, month = 0, 0
+        year, month = (int(part) for part in month_key.split("-"))
+    except ValueError:
+        raise NotFound from None
+    if month not in MONTH_NAMES_FR:
+        raise NotFound
 
-    month_label = (
-        f"{MONTH_NAMES_FR.get(month, str(month))} {year}" if month else month_key
-    )
+    month_label = f"{MONTH_NAMES_FR[month]} {year}"
 
     months_data = _list_user_purchases_by_month(user)
     target_month = next((m for m in months_data if m["key"] == month_key), None)

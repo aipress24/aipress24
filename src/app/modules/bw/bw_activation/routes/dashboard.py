@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+import stripe
 from flask import flash, g, redirect, render_template, request, session, url_for
 from wtforms import BooleanField, Form, SelectField, StringField, validators
 
@@ -23,6 +24,9 @@ from app.modules.bw.bw_activation.config import BW_TYPES
 from app.modules.bw.bw_activation.routes.rights_policy import (
     can_configure_rights_policy,
 )
+from app.modules.bw.bw_activation.stripe_subs_cancellation import (
+    schedule_stripe_cancellation,
+)
 from app.modules.bw.bw_activation.stripe_subs_upgrade import change_bw_subscription_tier
 from app.modules.bw.bw_activation.user_utils import (
     MISSION_LABELS,
@@ -31,15 +35,17 @@ from app.modules.bw.bw_activation.user_utils import (
 )
 from app.modules.bw.bw_activation.utils import (
     ERR_NOT_MANAGER,
+    clear_bw_session,
     fill_session,
     is_bw_manager,
     is_bw_manager_or_admin,
 )
+from app.services.stripe.utils import load_stripe_api_key
 from app.services.taxonomies import get_full_taxonomy
 
 if TYPE_CHECKING:
     from app.models.auth import User
-    from app.modules.bw.bw_activation.models import BusinessWall
+    from app.modules.bw.bw_activation.models import BusinessWall, Subscription
 
 
 def _bw_user_role_label(user: User, current_bw: BusinessWall | None) -> str:
@@ -165,6 +171,7 @@ def edit_config():
 
         if form.name.data is not None and form.name.data.strip():
             current_bw.name = form.name.data.strip()
+            current_bw.mirror_on_organisation()
         if form.taille_orga.data:
             current_bw.taille_orga = form.taille_orga.data
         current_bw.missions = {
@@ -328,15 +335,22 @@ def reset():
 
 @bp.route("/cancel-subscription", methods=["POST"])
 def cancel_subscription():
-    """Cancel the current BW's Stripe subscription and close the BW locally.
+    """Cancel the current BW's subscription.
 
-    Same as the admin "deactivate_bw" action from "app.modules.admin.views.show_org".
+    A Stripe subscription stops at the end of the paid period: the BW stays
+    active until then, and the `customer.subscription.deleted` webhook
+    closes it. A BW without Stripe billing closes now, like the admin
+    "deactivate_bw" action from "app.modules.admin.views.show_org".
     """
     user = cast("User", g.user)
     current_bw = current_business_wall(user)
     if current_bw is None or not is_bw_manager_or_admin(user, current_bw):
         session["error"] = ERR_NOT_MANAGER
         return redirect(url_for("bw_activation.not_authorized"))
+
+    sub = current_bw.subscription
+    if sub is not None and sub.stripe_subscription_id and load_stripe_api_key():
+        return _cancel_at_period_end(sub)
 
     result = cancel_business_wall_from_app(current_bw, commit=False)
     if result.get("success"):
@@ -346,28 +360,26 @@ def cancel_subscription():
             f"{result.get('cleared_users_count', 0)} utilisateur(s) mis à jour.",
             "success",
         )
-        for key in (
-            "bw_activated",
-            "bw_employee_count",
-            "bw_id",
-            "bw_type",
-            "bw_type_confirmed",
-            "cgv_accepted",
-            "contacts_confirmed",
-            "error",
-            "missions",
-            "payer_email",
-            "payer_is_owner",
-            "pricing_value",
-            "subscription_change_success",
-            "suggested_bw_type",
-        ):
-            session.pop(key, None)
-        if user and not user.is_anonymous:
-            user.selected_bw_id = None
-            db.session.commit()
+        clear_bw_session()
         return redirect(url_for("wire.wire_tab", tab="wall"))
 
     db.session.rollback()
     flash(f"Échec de la résiliation : {result.get('reason')}", "error")
+    return redirect(url_for("bw_activation.dashboard"))
+
+
+def _cancel_at_period_end(sub: Subscription):
+    try:
+        schedule_stripe_cancellation(sub)
+    except stripe.StripeError as exc:
+        db.session.rollback()
+        flash(f"Échec de la résiliation : {exc.user_message or exc}", "error")
+        return redirect(url_for("bw_activation.dashboard"))
+    db.session.commit()
+    message = "Votre abonnement est résilié."
+    if sub.expires_at:
+        message += (
+            f" Votre Business Wall reste actif jusqu'au {sub.expires_at:%d/%m/%Y}."
+        )
+    flash(message, "success")
     return redirect(url_for("bw_activation.dashboard"))

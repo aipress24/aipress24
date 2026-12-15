@@ -2,65 +2,15 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Unit tests for the `SubscriptionInfo` dataclass + the
-`_EVENT_HANDLER_NAMES` dispatch table in
-`app.modules.stripe.views.webhook`.
-
-These two are pure data : `SubscriptionInfo` is a value-object
-container for Stripe subscription state, and `_EVENT_HANDLER_NAMES`
-maps the events Stripe sends us to the handler function name we run.
-
-A future refactor that drops one of the supported event types or
-flips a default would silently break behaviour ; pin them here.
+"""Unit tests for the `_EVENT_HANDLER_NAMES` dispatch table in
+`app.modules.stripe.views.webhook`, which maps the events Stripe sends
+us to the handler function name we run.
 """
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 import app.modules.stripe.views.webhook as wh
-from app.modules.stripe.views.webhook import (
-    _EVENT_HANDLER_NAMES,
-    SubscriptionInfo,
-)
-
-
-class TestSubscriptionInfoDefaults:
-    def test_construction_with_no_args(self):
-        """Every field has a default so a fresh `SubscriptionInfo()`
-        can be filled in piecewise from a Stripe payload. Pinning
-        defaults catches accidental field deletions / renames."""
-        info = SubscriptionInfo()
-        assert info.subscription_id == ""
-        assert info.customer_email == ""
-        assert info.payment_status == ""
-        assert info.client_reference_id == ""
-        assert info.invoice_id == ""
-        assert info.currency == ""
-        assert info.amount_total == Decimal(0)
-        assert info.bw_type == ""
-        assert info.created == 0
-        assert info.current_period_start == 0
-        assert info.current_period_end == 0
-        assert info.price_id == ""
-        assert info.latest_invoice_url == ""
-        assert info.name == ""
-        assert info.nickname == ""
-        assert info.interval == ""
-        assert info.product_id == ""
-        assert info.quantity == 0
-        assert info.status is False
-        assert info.stripe_subscription_status == ""
-        assert info.operation == ""
-
-    def test_amount_total_is_decimal(self):
-        """Stripe amounts are integers in « cents » in payloads. Our
-        SubscriptionInfo stores them as `Decimal` (already divided by
-        100, ie a euro amount). Pin the type so accidental float
-        arithmetic doesn't sneak in."""
-        info = SubscriptionInfo(amount_total=Decimal("12.50"))
-        assert isinstance(info.amount_total, Decimal)
-        assert info.amount_total == Decimal("12.50")
+from app.modules.stripe.views.webhook import _EVENT_HANDLER_NAMES
 
 
 class TestEventHandlerNames:
@@ -79,11 +29,10 @@ class TestEventHandlerNames:
         )
 
     def test_subscription_lifecycle_events_dispatch(self):
-        """Subscription create/delete/update are the BW activation /
-        renewal triggers — losing any one of them silently breaks
-        the BW state machine."""
+        """Deletion closes the BW and an update can suspend it; creation
+        has no local effect (checkout activates the BW)."""
         assert _EVENT_HANDLER_NAMES.get("customer.subscription.created") == (
-            "on_customer_subscription_created"
+            "unmanaged_event"
         )
         assert _EVENT_HANDLER_NAMES.get("customer.subscription.deleted") == (
             "on_customer_subscription_deleted"

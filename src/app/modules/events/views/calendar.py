@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import arrow
-import webargs
 from flask import render_template, request
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -17,10 +16,10 @@ from app.flask.sqla import get_multi
 from app.models.lifecycle import PublicationStatus
 from app.modules.events import blueprint
 from app.modules.events.models import EventPost
-from app.modules.events.views._common import Calendar
+from app.modules.events.views._common import MONTH_ARGUMENT, Calendar
 
 calendar_args = {
-    "month": webargs.fields.Str(load_default=""),
+    "month": MONTH_ARGUMENT,
 }
 
 

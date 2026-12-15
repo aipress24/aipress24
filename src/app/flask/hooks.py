@@ -23,7 +23,6 @@ from flask_login import current_user
 from flask_security.core import AnonymousUser
 from flask_security.signals import user_authenticated, user_unauthenticated
 from svcs.flask import container
-from werkzeug import Response
 from werkzeug.exceptions import (
     Forbidden,
     HTTPException,
@@ -76,6 +75,8 @@ _PER_USER_SESSION_EXACT_KEYS: set[str] = {
     "error",
     "error_action_label",
     "error_action_url",
+    # The KYC wizard's answers of an anonymous visitor (`ses_session`).
+    "session_id",
 }
 
 
@@ -187,15 +188,17 @@ def handle_internal_error(e: InternalServerError) -> ResponseReturnValue:
     return render_template("errors/500.j2"), 500
 
 
-def handle_forbidden_error(e: Forbidden) -> Response:
+def handle_forbidden_error(e: Forbidden) -> ResponseReturnValue:
     """Handle 403 Forbidden redirecting to root '/' for UI pages.
 
     Also flash a notification.
 
-    API endpoints (/api/) return the standard 403 Forbidden error response.
+    API endpoints (/api/) are handed to the API's own renderer (JSON for
+    `/api/v1`).
     """
-    if request.path.startswith("/api/"):
-        return e.get_response()
+    api_response = _delegate_to_api(e)
+    if api_response is not None:
+        return api_response
 
     flash("Accès non autorisé.", "warning")
     resp = redirect("/")

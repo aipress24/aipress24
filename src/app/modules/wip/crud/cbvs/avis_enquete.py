@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, cast
 from flask import (
     Flask,
     Response,
-    current_app,
     flash,
     g,
     redirect,
@@ -269,21 +268,6 @@ class AvisEnqueteWipView(BaseWipView):
     def _post_update_model(self, model: AvisEnquete) -> None:
         assign_publisher(model)
 
-    def _build_opportunity_url(self, contact: ContactAvisEnquete) -> str:
-        domain = str(current_app.config.get("SERVER_NAME"))
-        if domain.startswith("127."):
-            protocol = "http"
-        else:
-            protocol = "https"
-        # url = str(url_for("wip.media_opportunity", id=contact.id, _external=True))
-        url = str(url_for("wip.media_opportunity", id=contact.id))
-        return f"{protocol}://{domain}{url}"
-
-    def _build_opportunities_urls(
-        self, contacts: list[ContactAvisEnquete]
-    ) -> list[str]:
-        return [self._build_opportunity_url(c) for c in contacts]
-
     def _update_phase_breadcrumbs(self, model: AvisEnquete, phase: str) -> None:
         """Alias to the shared `BaseWipView.update_phase_breadcrumbs`.
 
@@ -350,7 +334,10 @@ class AvisEnqueteWipView(BaseWipView):
                     contacts: list[ContactAvisEnquete] = avis_service.store_contacts(
                         model, new_experts
                     )
-                    urls = self._build_opportunities_urls(contacts)
+                    urls = [
+                        absolute_url_for("wip.media_opportunity", id=c.id)
+                        for c in contacts
+                    ]
                     avis_service.notify_experts(model, new_experts, urls)
                     avis_service.record_notifications(new_experts, model)
                     avis_service.commit()
@@ -445,7 +432,7 @@ class AvisEnqueteWipView(BaseWipView):
             return redirect(back)
 
         try:
-            _notif, skipped = svc.notify_from_avis(
+            notif, skipped = svc.notify_from_avis(
                 journalist=user,
                 avis=model,
                 article_url=request.form.get("article_url", ""),
@@ -468,6 +455,7 @@ class AvisEnqueteWipView(BaseWipView):
                 "warning",
             )
         _db.session.commit()
+        svc.send_mails(notif, _opportunities_url_builder)
         flash("Notification envoyée.", "success")
         return redirect(url_for("AvisEnqueteWipView:get", id=model.id))
 

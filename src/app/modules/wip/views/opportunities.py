@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, cast
 
 from attr import frozen
 from flask import (
-    current_app,
     flash,
     g,
     make_response,
@@ -31,12 +30,12 @@ from app.constants import AVIS_ENQUETE_DISPLAY_LIMIT_DAYS
 from app.flask.extensions import db
 from app.flask.lib.htmx import extract_fragment
 from app.flask.lib.nav import nav
-from app.logging import warn
 from app.models.auth import User
 from app.modules.biz.models import OfferApplication
 from app.modules.wip import blueprint
 from app.modules.wip.models import AvisEnquete, ContactAvisEnquete
 from app.modules.wip.services.newsroom import AvisEnqueteService
+from app.modules.wip.services.pr_notifications import absolute_url_for
 from app.services.emails import ContactAvisEnqueteAcceptanceMail
 
 if TYPE_CHECKING:
@@ -214,19 +213,9 @@ def _render_opportunities_hub():
     )
 
 
-def _pick_protocol(domain: str) -> str:
-    """Pure : pick http for loopback `127.x.x.x`, https everywhere else.
-
-    Used to compose absolute URLs that travel through emails or
-    notifications. Loopback domains can't speak TLS in dev, so we
-    downgrade only for them.
-    """
-    return "http" if domain.startswith("127.") else "https"
-
-
-def _build_absolute_url(domain: str, path: str) -> str:
-    """Pure : compose `<protocol>://<domain><path>`."""
-    return f"{_pick_protocol(domain)}://{domain}{path}"
+def _opportunity_url(contact: ContactAvisEnquete) -> str:
+    """Absolute link to `contact`'s opportunity page, for mails and bells."""
+    return absolute_url_for("wip.media_opportunity", id=contact.id)
 
 
 def _translate_response_label(response: str) -> str:
@@ -648,6 +637,12 @@ def media_opportunity_post(id: int) -> str | Response:
     if expert.id != contact.expert_id:
         raise NotFound
 
+    if contact.status != StatutAvis.EN_ATTENTE:
+        flash("Vous avez déjà répondu à cette sollicitation.", "warning")
+        return _redirect_opportunity_response(
+            url_for("wip.media_opportunity", id=contact.id)
+        )
+
     reponse = request.form.get("reponse1")
     if not reponse:
         flash("Merci de choisir une réponse avant d'envoyer.", "error")
@@ -655,6 +650,9 @@ def media_opportunity_post(id: int) -> str | Response:
             url_for("wip.media_opportunity", id=contact.id)
         )
 
+    # The contact chained to this answer (a press officer or a colleague),
+    # mailed once the answer is committed.
+    chained: ContactAvisEnquete | None = None
     contact.date_reponse = datetime.now(UTC)
     if reponse == "oui":
         contact.status = StatutAvis.ACCEPTE
@@ -682,25 +680,22 @@ def media_opportunity_post(id: int) -> str | Response:
         # actually receive the mail + in-app notification — the
         # previous code only stored the email but never propagated.
         if contact.email_relation_presse:
-
-            def _build_pr_opportunity_url(c: ContactAvisEnquete) -> str:
-                domain = str(current_app.config.get("SERVER_NAME"))
-                path = url_for("wip.media_opportunity", id=c.id)
-                return _build_absolute_url(domain, path)
-
             try:
-                svc.associate_press_officer(
+                chained = svc.associate_press_officer(
                     contact=contact,
                     press_officer_email=contact.email_relation_presse,
-                    url_builder=_build_pr_opportunity_url,
+                    url_builder=_opportunity_url,
                 )
-            except ValueError as e:
-                # Should not happen — `picked` was just validated
-                # above against `valid_emails`. Log and continue
-                # rather than blocking the response.
-                warn(
-                    f"associate_press_officer failed for contact "
-                    f"{contact.id}, email={contact.email_relation_presse!r}: {e}"
+            except ValueError:
+                # `picked` was checked against the pool above, so the
+                # address is valid but nobody on the platform holds it
+                # (the profile's own press field). The journalist still
+                # sees it with the answer.
+                flash(
+                    f"{contact.email_relation_presse} n'a pas de compte sur "
+                    "AiPRESS24 et n'a donc pas été prévenu.e. Le journaliste "
+                    "voit cette adresse avec votre réponse.",
+                    "warning",
                 )
     elif reponse == "non":
         contact.status = StatutAvis.REFUSE
@@ -729,17 +724,11 @@ def media_opportunity_post(id: int) -> str | Response:
             flash("Collègue introuvable.", "error")
             return _redirect_opportunity_response(url_for("wip.opportunities"))
 
-        def _build_opportunity_url(contact: ContactAvisEnquete) -> str:
-            domain = str(current_app.config.get("SERVER_NAME"))
-            path = url_for("wip.media_opportunity", id=contact.id)
-            return _build_absolute_url(domain, path)
-
-        avis_service = AvisEnqueteService()
         try:
-            avis_service.suggest_colleague(
+            chained = avis_service.suggest_colleague(
                 contact=contact,
                 colleague=colleague_user,
-                url_builder=_build_opportunity_url,
+                url_builder=_opportunity_url,
             )
         except ValueError as e:
             flash(str(e), "error")
@@ -750,6 +739,10 @@ def media_opportunity_post(id: int) -> str | Response:
 
     repo.session.commit()
 
+    if chained is not None:
+        AvisEnqueteService().send_chained_contact_email(
+            chained, _opportunity_url(chained)
+        )
     send_avis_enquete_acceptance_email(contact, reponse)
 
     return _redirect_opportunity_response(url_for("wip.opportunities"))

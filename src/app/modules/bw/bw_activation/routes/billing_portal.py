@@ -23,7 +23,7 @@ from app.models.auth import User
 from app.modules.bw.bw_activation import bp
 from app.modules.bw.bw_activation.user_utils import current_business_wall
 from app.modules.bw.bw_activation.utils import is_bw_manager_or_admin
-from app.services.stripe.utils import load_stripe_api_key
+from app.services.stripe.utils import is_missing_in_this_mode, load_stripe_api_key
 
 
 @bp.route("/billing-portal", methods=["POST"])
@@ -54,8 +54,7 @@ def billing_portal():
             return_url=url_for("bw_activation.dashboard", _external=True),
         )
     except InvalidRequestError as exc:
-        err_msg = str(exc)
-        if "No such customer" in err_msg:
+        if is_missing_in_this_mode(exc, "customer"):
             warn(
                 f"billing_portal: stored Stripe customer {customer_id} not found; "
                 "clearing stale reference."

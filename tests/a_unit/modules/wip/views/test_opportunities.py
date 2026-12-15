@@ -33,64 +33,12 @@ from app.modules.wip.views.opportunities import (
     _MARKETPLACE_TAB_LABELS,
     _OPPORTUNITES_TABS,
     _STATUS_TO_FORM_FIELD,
-    _build_absolute_url,
     _form_defaults_from_status,
     _marketplace_labels,
-    _pick_protocol,
     _select_press_officer_email,
     _translate_response_label,
     send_avis_enquete_acceptance_email,
 )
-
-
-class TestPickProtocol:
-    """`_pick_protocol` is the loopback-vs-TLS switch used by every
-    absolute-URL builder in the file. Picking the wrong protocol
-    breaks email links in dev (https on 127.0.0.1) or production
-    (http on a public domain), so the rule is simple but
-    load-bearing."""
-
-    @pytest.mark.parametrize(
-        "domain",
-        [
-            "127.0.0.1",
-            "127.0.0.1:5000",
-            "127.1.2.3",
-        ],
-    )
-    def test_loopback_addresses_get_http(self, domain: str) -> None:
-        assert _pick_protocol(domain) == "http"
-
-    @pytest.mark.parametrize(
-        "domain",
-        [
-            "aipress24.com",
-            "staging.aipress24.com",
-            "localhost",
-            "localhost:5000",
-            "192.168.1.10",
-        ],
-    )
-    def test_non_loopback_addresses_get_https(self, domain: str) -> None:
-        assert _pick_protocol(domain) == "https"
-
-
-class TestBuildAbsoluteUrl:
-    """`_build_absolute_url` composes the link travelling in outbound
-    notification emails. Format is `<proto>://<domain><path>`."""
-
-    def test_https_for_public_domain(self) -> None:
-        url = _build_absolute_url("aipress24.com", "/wip/opportunities/42")
-        assert url == "https://aipress24.com/wip/opportunities/42"
-
-    def test_http_for_loopback(self) -> None:
-        url = _build_absolute_url("127.0.0.1:5000", "/wip/opportunities/7")
-        assert url == "http://127.0.0.1:5000/wip/opportunities/7"
-
-    def test_path_kept_verbatim(self) -> None:
-        # No accidental rewriting / stripping of the path component.
-        url = _build_absolute_url("example.com", "/a/b/c?x=1&y=2")
-        assert url == "https://example.com/a/b/c?x=1&y=2"
 
 
 class TestTranslateResponseLabel:

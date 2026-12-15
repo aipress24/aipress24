@@ -33,6 +33,7 @@ from app.modules.kyc.survey_model import (
 from app.modules.kyc.views import (
     is_kept_by_business_wall,
     member_answers,
+    moderated_changes,
     update_member,
 )
 
@@ -132,12 +133,17 @@ def update_profile(
         raise WriteError(
             409, "A Business Wall keeps you in your organisation: it cannot change."
         )
-    moderated = [field.name for field in fields if field.moderated]
+    moderated = moderated_changes(
+        before,
+        {**before, **changes},
+        profile.profile_community,
+        survey.community.name,
+    )
     report = {
         "changed": [*changes],
         "type_changed": type_id != profile.profile_id,
         "organisation_name": organisation,
-        "awaiting_validation": any(name in changes for name in moderated),
+        "awaiting_validation": bool(moderated),
         "dry_run": dry_run,
     }
     if dry_run or not (changes or report["type_changed"]):

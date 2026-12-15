@@ -34,7 +34,7 @@ from app.models.organisation import Organisation
 from app.modules.bw.bw_activation.models import PermissionType
 from app.modules.bw.bw_activation.user_utils import (
     can_user_publish_for,
-    get_selected_business_wall_for_user,
+    get_active_business_wall_for_organisation,
     publishable_org_ids,
 )
 from app.modules.events.notifications import (
@@ -68,7 +68,7 @@ from app.signals import (
     event_updated,
 )
 
-from ._base import BaseWipView
+from ._base import BaseWipView, assign_publisher
 from ._forms import EventForm
 from ._table import BaseTable
 
@@ -274,28 +274,15 @@ def _require_organiser(event) -> None:
 
 
 def _has_events_mission_on(user, organisation) -> bool:
-    """L'utilisateur porte-t-il la mission « événements » sur le BW de
-    cette organisation ?
+    """Does `user` hold the events mission on `organisation`'s active wall?
 
-    Vrai pour le propriétaire du Business Wall, pour toute
-    attribution de rôle acceptée qui accorde explicitement cette
-    permission, et pour les membres d'une agence RP en partenariat
-    lorsque la mission est activée sur le BW.
+    Same rule as on the selected wall (`user_has_mission`), applied to the
+    event publisher's wall.
     """
-    from app.modules.bw.bw_activation.user_utils import (
-        get_active_business_wall_for_organisation,
-        user_has_pr_partnership_on_bw,
-    )
-    from app.modules.wip.pr_access import _bw_grants_mission
-
     bw = get_active_business_wall_for_organisation(organisation)
     if bw is None:
         return False
-    if _bw_grants_mission(bw, user.id, PermissionType.EVENTS):
-        return True
-    return user_has_pr_partnership_on_bw(user, bw) and bool(
-        (bw.missions or {}).get(PermissionType.EVENTS.value, False)
-    )
+    return user_has_mission(user, PermissionType.EVENTS, bw_loader=lambda _: bw)
 
 
 def _event_post_of(event):
@@ -440,22 +427,7 @@ class EventsWipView(BaseWipView):
     def _post_update_model(self, model: Event) -> None:
         if model.organiser_id and not can_user_publish_for(g.user, model.organiser_id):
             raise Forbidden
-        # Validate publisher_id: if the user selected a client org they are
-        # not auth to publish for, warn but DO NOT silently reset — the
-        # publish() step will enforce the auth and show an explicit error.
-        if model.publisher_id and not can_user_publish_for(g.user, model.publisher_id):
-            warn(
-                f"Event {model.id}: user {g.user.id} selected publisher_id="
-                f"{model.publisher_id} but can_user_publish_for is False. "
-                "Keeping the value so the user sees the error at publish time."
-            )
-        if not model.publisher_id:
-            if g.user.is_managing_another_bw:
-                bw = get_selected_business_wall_for_user(g.user)
-                if bw:
-                    model.publisher_id = bw.organisation_id
-            if not model.publisher_id and g.user.organisation_id:
-                model.publisher_id = g.user.organisation_id
+        assign_publisher(model)
 
         if not model.status:
             model.status = PublicationStatus.DRAFT
@@ -943,15 +915,16 @@ class EventsWipView(BaseWipView):
             raise NotFound
 
         event.delete_image(image)
-        if image.content:
-            try:
-                image.content.delete()
-                warn(f"Success deleted file for Image {image_id}")
-            except Exception as e:
-                warn(f"Could not delete file {image_id}: {e}")
-
+        stored_file = image.content
         db.session.delete(image)
         db.session.commit()
+        # The row goes first: a file left behind is only wasted space,
+        # a row pointing at a deleted file is a broken image.
+        if stored_file:
+            try:
+                stored_file.delete()
+            except Exception as e:
+                warn(f"Could not delete file {image_id}: {e}")
 
         return redirect(url_for("EventsWipView:images", id=event_id))
 

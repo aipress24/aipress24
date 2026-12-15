@@ -308,20 +308,11 @@ class BusinessWallSchema(Schema):
     organisation_id = fields.Int(allow_none=True)
     links = fields.Method("_make_links", data_key="_links", metadata=LINKS)
 
-    def _signed(self, method_name: str, obj) -> str | None:
-        method = getattr(obj, method_name, None)
-        if method is None:
-            return None
-        try:
-            return method()
-        except Exception:
-            return None
+    def _logo_url(self, obj) -> str:
+        return obj.logo_image_signed_url()
 
-    def _logo_url(self, obj) -> str | None:
-        return self._signed("logo_image_signed_url", obj)
-
-    def _cover_url(self, obj) -> str | None:
-        return self._signed("cover_image_signed_url", obj)
+    def _cover_url(self, obj) -> str:
+        return obj.cover_image_signed_url()
 
     def _make_links(self, obj) -> dict[str, dict[str, str]]:
         links = {"self": link(resource_path("business-walls", obj.id))}
@@ -356,11 +347,8 @@ class MemberSchema(Schema):
     profile_community = fields.Method("_profile_community", metadata=TEXT)
     links = fields.Method("_make_links", data_key="_links", metadata=LINKS)
 
-    def _photo_url(self, obj) -> str | None:
-        try:
-            return obj.photo_image_signed_url()
-        except Exception:
-            return None
+    def _photo_url(self, obj) -> str:
+        return obj.photo_image_signed_url()
 
     def _profile_attr(self, obj, name: str, default):
         profile = getattr(obj, "profile", None)
@@ -469,20 +457,11 @@ class SelfProfileSchema(Schema):
     def _secteurs(self, obj) -> list[str]:
         return self._profile_attr(obj, "secteurs_activite", [])
 
-    def _signed(self, obj, method_name: str) -> str | None:
-        method = getattr(obj, method_name, None)
-        if method is None:
-            return None
-        try:
-            return method()
-        except Exception:
-            return None
+    def _photo_url(self, obj) -> str:
+        return obj.photo_image_signed_url()
 
-    def _photo_url(self, obj) -> str | None:
-        return self._signed(obj, "photo_image_signed_url")
-
-    def _cover_url(self, obj) -> str | None:
-        return self._signed(obj, "cover_image_signed_url")
+    def _cover_url(self, obj) -> str:
+        return obj.cover_image_signed_url()
 
     def _make_links(self, obj) -> dict[str, dict[str, str]]:
         links = {"self": link(f"{API_PREFIX}/me")}

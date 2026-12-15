@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import html
+import json
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
@@ -21,6 +22,8 @@ from app.models.content_alert import ContentAlert
 from app.models.lifecycle import PublicationStatus
 from app.models.organisation import Organisation
 from app.modules.wire.models import ArticlePost
+from app.modules.wire.views.item import MAX_SHARE_RECIPIENTS
+from app.services.emails.mailers import ShareContentMail
 from tests.c_e2e.conftest import make_authenticated_client
 
 if TYPE_CHECKING:
@@ -345,32 +348,58 @@ class TestWireContentShare:
         assert "Partager cette publication" in html
         assert post.title in html
 
-    def test_share_submit_persists_share_count_before_email(
+    def test_share_counts_only_the_mails_sent(
         self,
         authenticated_client: FlaskClient,
         db_session: Session,
         test_articles: list[ArticlePost],
+        monkeypatch: pytest.MonkeyPatch,
     ):
-        """Order of operations check : share_count must be incremented and committed
-        before sending emails. Even if email dispatch fails, share_count is committed."""
         post = test_articles[0]
         initial_count = post.share_count
-        emails = ["share1@example.com", "share2@example.com"]
 
-        with patch(
-            "app.modules.wire.views.item.ShareContentMail.send",
-            side_effect=Exception("SMTP down"),
-        ):
-            response = authenticated_client.post(
-                f"/wire/{post.id}/share",
-                data={"recipient_emails": "share1@example.com\nshare2@example.com"},
-            )
+        def send(mail: ShareContentMail) -> None:
+            if mail.recipient == "share2@example.com":
+                msg = "SMTP down"
+                raise OSError(msg)
+
+        monkeypatch.setattr(ShareContentMail, "send", send)
+        response = authenticated_client.post(
+            f"/wire/{post.id}/share",
+            data={"recipient_emails": "share1@example.com\nshare2@example.com"},
+        )
 
         assert response.status_code == 200
+        toast = json.loads(response.headers["HX-Trigger"])["showToast"]
+        assert "1 destinataire" in toast
+        assert "1 envoi" in toast
         db_session.expire_all()
         refreshed = db_session.get(ArticlePost, post.id)
         assert refreshed is not None
-        assert refreshed.share_count == initial_count + len(emails)
+        assert refreshed.share_count == initial_count + 1
+
+    def test_share_refuses_too_many_recipients(
+        self,
+        authenticated_client: FlaskClient,
+        db_session: Session,
+        test_articles: list[ArticlePost],
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        post = test_articles[0]
+        sent: list[str] = []
+        monkeypatch.setattr(
+            ShareContentMail, "send", lambda mail: sent.append(mail.recipient)
+        )
+        emails = [f"reader{n}@example.com" for n in range(MAX_SHARE_RECIPIENTS + 1)]
+
+        response = authenticated_client.post(
+            f"/wire/{post.id}/share", data={"recipient_emails": "\n".join(emails)}
+        )
+
+        assert response.status_code == 400
+        assert sent == []
+        db_session.expire_all()
+        assert db_session.get(ArticlePost, post.id).share_count == 0
 
     def test_post_share_count_column(
         self,

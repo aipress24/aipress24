@@ -6,9 +6,8 @@
 `app.modules.bw.bw_activation.config`.
 
 This dict maps each BWType to the list of Stripe product codes that
-will activate it. It's consumed by `_get_bw_type_from_product` (in
-`stripe/views/webhook.py`) to decide which BW tier a paying customer
-gets after a successful Checkout.
+may be bought for it. `allowed_bw_product_list` reads it to offer the
+products of a BW type at checkout.
 
 The contract this test pins :
 - every BWType paid tier has at least one product code

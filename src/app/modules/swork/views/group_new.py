@@ -15,7 +15,7 @@ from app.flask.extensions import db
 from app.flask.lib.nav import nav
 from app.flask.routing import url_for
 from app.modules.swork import blueprint
-from app.modules.swork.models import Group
+from app.modules.swork.models import PUBLIC_PRIVACY, Group
 from app.signals import group_published
 
 
@@ -40,11 +40,11 @@ class NewGroupView(MethodView):
             return redirect(url_for("swork.new_group"))
 
         group = Group(
-            name=name, description=description, owner=g.user, privacy="public"
+            name=name, description=description, owner=g.user, privacy=PUBLIC_PRIVACY
         )
         db.session.add(group)
         db.session.commit()
-        if group.privacy == "public":
+        if group.privacy == PUBLIC_PRIVACY:
             group_published.send(group)
         flash("Groupe créé avec succès.")
         return redirect(url_for("swork.groups"))

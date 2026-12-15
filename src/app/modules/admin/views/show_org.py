@@ -163,9 +163,11 @@ class ShowOrgView(MethodView):
                 raw_mails = request.form["content"]
                 active_bw = get_active_business_wall_for_organisation(org)
                 if active_bw:
-                    self._change_bw_members_emails(active_bw, raw_mails)
+                    errors = self._change_bw_members_emails(active_bw, raw_mails)
                 else:
-                    change_members_emails(org, raw_mails)
+                    errors = change_members_emails(org, raw_mails)
+                for error in errors:
+                    flash(error, "error")
 
                 if gc_organisation(org):
                     response.headers["HX-Redirect"] = orgs_url
@@ -181,7 +183,9 @@ class ShowOrgView(MethodView):
                 raw_mails = request.form["content"]
                 active_bw = get_active_business_wall_for_organisation(org)
                 if active_bw:
-                    self._change_bw_invitations_emails(active_bw, raw_mails)
+                    errors = self._change_bw_invitations_emails(active_bw, raw_mails)
+                    for error in errors:
+                        flash(error, "error")
                 response.headers["HX-Redirect"] = current_url
 
             case _:
@@ -190,10 +194,11 @@ class ShowOrgView(MethodView):
         db.session.commit()
         return response
 
-    def _change_bw_members_emails(self, bw: BusinessWall, raw_mails: str) -> None:
+    def _change_bw_members_emails(self, bw: BusinessWall, raw_mails: str) -> list[str]:
+        """Make the accepted BW members match `raw_mails`; return the refusals."""
         org = bw.get_organisation()
         if not org:
-            return
+            return []
 
         owner = db.session.get(User, bw.owner_id)
         owner_mail = owner.email if owner else ""
@@ -231,10 +236,13 @@ class ShowOrgView(MethodView):
             for m in previous_emails
             if m not in updated_mails and m != owner_mail.lower()
         }
+        errors = []
         for mail in mails_to_remove:
             user = get_user_per_email(mail)
             if user:
-                remove_user_organisation(user)
+                if error := remove_user_organisation(user):
+                    errors.append(f"{user.email} : {error}")
+                    continue
                 db.session.execute(
                     db.delete(RoleAssignment)
                     .where(RoleAssignment.business_wall_id == bw.id)
@@ -246,7 +254,9 @@ class ShowOrgView(MethodView):
         for mail in mails_to_add:
             user = get_user_per_email(mail)
             if user:
-                set_user_organisation(user, org)
+                if error := set_user_organisation(user, org):
+                    errors.append(f"{user.email} : {error}")
+                    continue
                 existing_role = db.session.scalar(
                     select(RoleAssignment).where(
                         RoleAssignment.business_wall_id == bw.id,
@@ -258,11 +268,15 @@ class ShowOrgView(MethodView):
                     # mimic the acceptance if already invited
                     existing_role.invitation_status = InvitationStatus.ACCEPTED.value
                     existing_role.accepted_at = datetime.now(UTC)
+        return errors
 
-    def _change_bw_invitations_emails(self, bw: BusinessWall, raw_mails: str) -> None:
+    def _change_bw_invitations_emails(
+        self, bw: BusinessWall, raw_mails: str
+    ) -> list[str]:
+        """Make the pending BW invitations match `raw_mails`; return the refusals."""
         org = bw.get_organisation()
         if not org:
-            return
+            return []
 
         updated_mails = {m.lower() for m in raw_mails.split()}
 
@@ -304,10 +318,13 @@ class ShowOrgView(MethodView):
 
         # Add new pending invitations
         mails_to_add = updated_mails - previous_pending_emails
+        errors = []
         for mail in mails_to_add:
             user = get_user_per_email(mail)
             if user:
-                set_user_organisation(user, org)
+                if error := set_user_organisation(user, org):
+                    errors.append(f"{user.email} : {error}")
+                    continue
                 db.session.add(
                     RoleAssignment(
                         business_wall_id=bw.id,
@@ -317,6 +334,7 @@ class ShowOrgView(MethodView):
                         invited_at=datetime.now(UTC),
                     )
                 )
+        return errors
 
 
 # Register the view

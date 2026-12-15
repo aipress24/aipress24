@@ -128,7 +128,7 @@ def store_image(content: bytes, original_filename: str) -> FileObject:
     The extension decides the type `/media` serves, so the name given by the
     uploader does not choose it.
     """
-    suffix = _image_suffix(content)
+    suffix = image_suffix(content)
     stem = Path(original_filename).stem or "image"
     file_object = create_file_object(
         content=content,
@@ -139,7 +139,8 @@ def store_image(content: bytes, original_filename: str) -> FileObject:
     return file_object
 
 
-def _image_suffix(content: bytes) -> str:
+def image_suffix(content: bytes) -> str:
+    """The extension `content` is served under; `InvalidImageError` if none."""
     try:
         with Image.open(BytesIO(content), formats=list(IMAGE_SUFFIXES)) as image:
             image.verify()

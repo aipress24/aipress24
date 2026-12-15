@@ -115,7 +115,7 @@ def _handle_free_form_post(*, journalist: User) -> Response:
 
     svc = container.get(PublicationNotificationService)
     try:
-        _notif, skipped = svc.notify_free_form(
+        notif, skipped = svc.notify_free_form(
             journalist=journalist,
             recipients=recipients,
             article_url=request.form.get("article_url", ""),
@@ -129,6 +129,7 @@ def _handle_free_form_post(*, journalist: User) -> Response:
 
     _flash_skipped(skipped)
     db.session.commit()
+    svc.send_mails(notif, _opportunities_url_builder)
     flash("Notification envoyée.", "success")
     return redirect(url_for("wip.notifications_publication_index"))
 

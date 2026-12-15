@@ -31,7 +31,10 @@ from app.modules.bw.bw_activation.models import (
     RoleAssignment,
     RolePermission,
 )
-from app.modules.bw.bw_activation.utils import bw_roles_ids
+from app.modules.bw.bw_activation.utils import (
+    bw_roles_ids,
+    get_press_relation_bw_list,
+)
 from app.services.emails import (
     BWPartnershipInvitationMail,
     BWPartnershipRevokedMail,
@@ -634,10 +637,12 @@ def invite_pr_provider(
         warn(f"BusinessWall {uuid} cannot invite itself as a partner.")
         return False
 
-    bw_service = container.get(BusinessWallService)
-    pr_bw = bw_service.get(UUID(uuid))
+    # Only the walls the page offers: active PR agency walls.
+    pr_bw = next(
+        (bw for bw in get_press_relation_bw_list() if str(bw.id) == uuid), None
+    )
     if not pr_bw:
-        warn("PR BusinessWall not found:", uuid)
+        warn("Not an active PR BusinessWall:", uuid)
         return False
 
     # check if partnership already exists
@@ -761,18 +766,8 @@ def revoke_partnership(
 
     bw_service = container.get(BusinessWallService)
     partner_bw = bw_service.get(UUID(partner_bw_id))
-    if partner_bw is not None and partner_bw.organisation_id:
-        from app.models.organisation import Organisation
-
-        partner_org = get_obj(partner_bw.organisation_id, Organisation)
-        agency_member_ids = {m.id for m in partner_org.members}
-        for assignment in list(business_wall.role_assignments or ()):
-            if assignment.user_id in agency_member_ids and assignment.role_type in (
-                BWRoleType.BWME.value,
-                BWRoleType.BWPRE.value,
-                BWRoleType.BWPRI.value,
-            ):
-                db.session.delete(assignment)
+    if partner_bw is not None:
+        strip_partner_roles(business_wall, partner_bw)
 
     db.session.flush()
 
@@ -797,6 +792,24 @@ def revoke_partnership(
             )
 
     return True
+
+
+def strip_partner_roles(client_bw: BusinessWall, partner_bw: BusinessWall) -> None:
+    """Delete the external roles that members of the partner agency's
+    organisation hold on `client_bw` (the rights a partnership granted)."""
+    if not partner_bw.organisation_id:
+        return
+    from app.models.organisation import Organisation
+
+    partner_org = get_obj(partner_bw.organisation_id, Organisation)
+    agency_member_ids = {m.id for m in partner_org.members}
+    for assignment in list(client_bw.role_assignments or ()):
+        if assignment.user_id in agency_member_ids and assignment.role_type in (
+            BWRoleType.BWME.value,
+            BWRoleType.BWPRE.value,
+            BWRoleType.BWPRI.value,
+        ):
+            db.session.delete(assignment)
 
 
 def notify_partnership_revoked(

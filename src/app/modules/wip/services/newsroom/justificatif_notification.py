@@ -32,8 +32,8 @@ from app.models.organisation import Organisation
 from app.services.notifications import NotificationService
 
 if TYPE_CHECKING:
+    from app.modules.wip.models.newsroom.article import Article
     from app.modules.wip.models.newsroom.avis_enquete import AvisEnquete
-    from app.modules.wire.models import ArticlePost
 
 from app.modules.wip.models.newsroom.justificatif_invitation import (
     JustificatifInvitation,
@@ -99,7 +99,7 @@ def build_in_app_message(journalist_full_name: str, article_title: str) -> str:
 def build_mail_kwargs(
     *,
     recipient: User,
-    article: ArticlePost,
+    article: Article,
     avis_enquete: AvisEnquete,
     journalist: User,
     media_name: str,
@@ -147,7 +147,7 @@ def next_notification_count(current: int | None, delta: int) -> int:
 
 def notify_avis_participants_of_justificatif(
     *,
-    article: ArticlePost,
+    article: Article,
     avis_enquete: AvisEnquete,
     recipient_user_ids: list[int],
     journalist: User,
@@ -231,7 +231,7 @@ def notify_avis_participants_of_justificatif(
 def send_justificatif_emails(
     recipients: list[User],
     *,
-    article: ArticlePost,
+    article: Article,
     avis_enquete: AvisEnquete,
     journalist: User,
     article_url: str,
@@ -278,7 +278,7 @@ def _journalist_media_name(journalist: User) -> str:
 
 def _post_in_app(
     recipient: User,
-    article: ArticlePost,
+    article: Article,
     journalist: User,
     article_url: str,
 ) -> None:
@@ -289,7 +289,7 @@ def _post_in_app(
 def _send_email(
     *,
     recipient: User,
-    article: ArticlePost,
+    article: Article,
     avis_enquete: AvisEnquete,
     journalist: User,
     media_name: str,

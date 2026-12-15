@@ -23,6 +23,7 @@ from app.modules.bw.bw_activation.models import BusinessWall
 from app.modules.bw.bw_activation.user_utils import (
     get_active_business_wall_for_organisation,
     get_organisation_logo_url,
+    prefetch_active_business_walls,
 )
 from app.modules.kyc.field_label import country_code_to_country_name
 from app.modules.swork.common import Directory
@@ -75,10 +76,11 @@ class OrganisationsList(BaseList):
         """Fetch organisations and build lisst of OrgDirectoryEntry."""
         stmt = self.make_stmt()
         results = db.session.execute(stmt).all()
+        prefetch_active_business_walls([row[0] for row in results])
         entries: list[OrgDirectoryEntry] = []
         for row in results:
             org = row[0]
-            bw = row[1] if len(row) > 1 else None
+            bw = get_active_business_wall_for_organisation(org)
             logo_url = get_organisation_logo_url(org) or ""
             org_url = url_for(org)
 

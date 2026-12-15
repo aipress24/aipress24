@@ -191,11 +191,7 @@ def _patched_customer_retrieve(item_id: str, **kwargs: Any) -> Any:
 
 def _patched_product_retrieve(item_id: str, **kwargs: Any) -> Any:
     """Synthetic ``stripe.Product.retrieve`` — returns a Product
-    with ``metadata.BW`` set to a placeholder so the webhook's
-    ``_check_subscription_product`` falls into the « OTHER » branch
-    (returns True). Tests fire customer.subscription.* events
-    against arbitrary user emails without provisioning a matching
-    BW row, so OTHER is the safe path."""
+    with ``metadata.BW`` set to a placeholder."""
     from stripe import Product
 
     return Product.construct_from(
@@ -414,10 +410,8 @@ def make_blueprint() -> Blueprint:
         raw_metadata = src.get("metadata") or {}
 
         if event_type.startswith("customer.subscription."):
-            # data.object is a Subscription — populate every field
-            # accessed by `_make_customer_subscription_info` and
-            # `_check_subscription_product`. Customer/Product/
-            # Invoice retrievals are mocked at extension load time.
+            # data.object is a Subscription, shaped like the ones
+            # Stripe sends.
             now_ts = int(time.time())
             sub_id = f"sub_test_{uuid4().hex[:16]}"
             customer_id = (
@@ -558,9 +552,7 @@ class StripeDebug:
             stripe.Webhook._stripe_debug_patched = True
 
         # Patch Customer/Product/Invoice retrieve to return synthetic
-        # objects. Used by `customer.subscription.*` event handlers
-        # which call `retrieve_customer`, `retrieve_product`,
-        # `retrieve_invoice` from `services/stripe/retriever.py`.
+        # objects, so no retrieval reaches Stripe.
         for klass, fn in (
             (stripe.Customer, _patched_customer_retrieve),
             (stripe.Product, _patched_product_retrieve),

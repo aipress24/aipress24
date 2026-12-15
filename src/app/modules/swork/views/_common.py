@@ -12,16 +12,19 @@ import sqlalchemy as sa
 from attr import define
 from flask import g
 from sqlalchemy.orm import selectinload
+from werkzeug.exceptions import NotFound
 
 from app.flask.extensions import db
 from app.flask.lib.view_model import ViewModel
 from app.flask.routing import url_for
+from app.flask.sqla import get_obj
 from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
-from app.modules.swork.models import Group, group_members_table
+from app.modules.swork.models import PUBLIC_PRIVACY, Group, group_members_table
 
 
-def _card_load_options():
+def card_load_options():
+    """Loader options for what a member card reads: profile, org, roles."""
     return (
         selectinload(User.profile),
         selectinload(User.organisation),
@@ -172,16 +175,21 @@ class UserVM(ViewModel):
         stmt2 = (
             sa.select(Group)
             .where(Group.id.in_(ids))
-            .where(Group.privacy == "public")
+            .where(Group.privacy == PUBLIC_PRIVACY)
             .order_by(Group.name)
         )
         return list(db.session.scalars(stmt2))
 
-    def get_followers(self, limit: int | None = None) -> list[FollowerCardVM]:
+    def get_followers(
+        self, limit: int | None = None, order_by=None
+    ) -> list[FollowerCardVM]:
+        """The followers, by decreasing karma unless `order_by` says otherwise."""
         from app.services.social_graph import adapt
 
         followers: list[User] = adapt(self.user).get_followers(
-            order_by=-User.karma, limit=limit, options=_card_load_options()
+            order_by=-User.karma if order_by is None else order_by,
+            limit=limit,
+            options=card_load_options(),
         )
         # Light cards, NOT recursive UserVMs : a follower card reads only plain
         # User fields (name / job_title / org / photo), so wrapping each in a
@@ -194,7 +202,7 @@ class UserVM(ViewModel):
         from app.services.social_graph import adapt
 
         followees: list[User] = adapt(self.user).get_followees(
-            order_by=-User.karma, limit=limit, options=_card_load_options()
+            order_by=-User.karma, limit=limit, options=card_load_options()
         )
         return FollowerCardVM.from_many(followees)
 
@@ -208,8 +216,7 @@ class UserVM(ViewModel):
         articles = list(
             db.session.scalars(
                 sa.select(ArticlePost)
-                .where(ArticlePost.owner_id == self.user.id)
-                .where(ArticlePost.status == PublicationStatus.PUBLIC)
+                .where(*self._public_posts_of(ArticlePost))
                 .options(
                     selectinload(ArticlePost.owner),
                     selectinload(ArticlePost.publisher),
@@ -222,8 +229,7 @@ class UserVM(ViewModel):
         communiques = list(
             db.session.scalars(
                 sa.select(Communique)
-                .where(Communique.owner_id == self.user.id)
-                .where(Communique.status == PublicationStatus.PUBLIC)
+                .where(*self._public_posts_of(Communique))
                 .options(
                     selectinload(Communique.owner),
                     selectinload(Communique.publisher),
@@ -237,6 +243,27 @@ class UserVM(ViewModel):
         all_posts.sort(key=lambda p: p.published_at or p.created_at, reverse=True)
 
         return PostVM.from_many(all_posts)
+
+    def count_posts(self) -> int:
+        """Number of the posts `get_posts` returns, counted in the database."""
+        from app.modules.wip.models.comroom import Communique
+        from app.modules.wire.models import ArticlePost
+
+        return sum(
+            db.session.scalar(
+                sa.select(sa.func.count())
+                .select_from(model)
+                .where(*self._public_posts_of(model))
+            )
+            or 0
+            for model in (ArticlePost, Communique)
+        )
+
+    def _public_posts_of(self, model) -> list[sa.ColumnElement[bool]]:
+        return [
+            model.owner_id == self.user.id,
+            model.status == PublicationStatus.PUBLIC,
+        ]
 
 
 def filter_email_mobile(user: User, target_user: User) -> MaskFields:
@@ -291,6 +318,20 @@ def filter_email_mobile(user: User, target_user: User) -> MaskFields:
         mask_fields.add_message(f"{mode}: allowed because followee")
 
     return mask_fields
+
+
+def get_visible_group(id: str, user: User) -> Group:
+    """The group, if the user may see it: it is public, or theirs, or they
+    belong to it. Any other group answers `NotFound`, as if it did not exist.
+    """
+    group = get_obj(id, Group)
+    if (
+        group.privacy == PUBLIC_PRIVACY
+        or group.owner_id == user.id
+        or is_group_member(user, group)
+    ):
+        return group
+    raise NotFound
 
 
 def is_group_member(user: User, group: Group) -> bool:

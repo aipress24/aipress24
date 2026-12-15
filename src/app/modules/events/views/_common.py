@@ -11,6 +11,7 @@ from typing import cast
 
 import arrow
 import sqlalchemy as sa
+import webargs
 from arrow import Arrow
 from attr import define
 from sqlalchemy import Select, or_, select
@@ -118,6 +119,30 @@ class EventDetailVM(ViewModel):
             .order_by(Comment.created_at.desc())
         )
         return list(db.session.scalars(stmt))
+
+
+# =============================================================================
+# URL arguments
+# =============================================================================
+
+
+def _date_argument(fmt: str) -> webargs.fields.Str:
+    """An optional date argument in arrow format `fmt`, empty when absent."""
+
+    def parses(value: str) -> None:
+        if not value:
+            return
+        try:
+            arrow.get(value, fmt)
+        except (arrow.parser.ParserError, ValueError) as e:
+            msg = f"Not a date in the {fmt} format: {value!r}"
+            raise webargs.ValidationError(msg) from e
+
+    return webargs.fields.Str(load_default="", validate=parses)
+
+
+MONTH_ARGUMENT = _date_argument("YYYY-MM")
+DAY_ARGUMENT = _date_argument("YYYY-MM-DD")
 
 
 # =============================================================================

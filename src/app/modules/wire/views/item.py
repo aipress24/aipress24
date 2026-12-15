@@ -24,7 +24,7 @@ from flask import (
 from flask.views import MethodView
 from sqlalchemy.orm import selectinload
 from werkzeug import Response
-from werkzeug.exceptions import BadRequest, Forbidden
+from werkzeug.exceptions import BadRequest
 
 from app.constants import CONTENT_ALERT_REASONS
 from app.flask.extensions import db
@@ -59,6 +59,9 @@ from app.services.stripe.prices import stripe_price_display
 from app.services.tagging import get_tags
 from app.services.tracking import record_view
 from app.settings.vocabularies import COPYRIGHT_CREATIVE_COMMONS
+
+#: The most addresses one share may go to.
+MAX_SHARE_RECIPIENTS = 20
 
 
 def _paywall_context(post: Post, user: User) -> dict:
@@ -542,10 +545,6 @@ def _get_form_emails() -> list[str]:
 @blueprint.route("/<post_id>/share_modal", methods=["GET"])
 def share_modal(post_id: str) -> str:
     """Modal for sharing content."""
-    user = cast(User, g.user)
-    if not user or user.is_anonymous:
-        msg = "Access denied"
-        raise Forbidden(msg)
     post = get_public_obj(post_id, Post)
     post_url = url_for(post, _external=True)
     return render_template(
@@ -559,68 +558,73 @@ def _send_shared_content_mail(
     post: Post,
     user: User,
     emails: list[str],
-) -> None:
+) -> int:
+    """Send the share mail to each address; return how many were sent."""
     # For registered users retrieve their full_name
     stmt = sa.select(User).where(sa.func.lower(User.email).in_(emails))
     known_users = db.session.scalars(stmt).all()
     users_by_email = {u.email.lower(): u for u in known_users if u.email}
 
+    sent = 0
     for email in emails:
         known_user = users_by_email.get(email)
         recipient_full_name = ""
         if known_user:
             recipient_full_name = known_user.full_name or ""
+        share_mail = ShareContentMail(
+            sender="contact@aipress24.com",
+            recipient=email,
+            sender_mail=user.email,
+            recipient_full_name=recipient_full_name,
+            giver_full_name=user.full_name or user.email,
+            article_title=post.title,
+            article_url=url_for(post, _external=True),
+        )
+        # One address that fails must not stop the others: the failures
+        # are counted and reported to the sender.
         try:
-            share_mail = ShareContentMail(
-                sender="contact@aipress24.com",
-                recipient=email,
-                sender_mail=user.email,
-                recipient_full_name=recipient_full_name,
-                giver_full_name=user.full_name or user.email,
-                article_title=post.title,
-                article_url=url_for(post, _external=True),
-            )
             share_mail.send()
         except Exception as e:
             warn(f"Failed to send ShareContentMail to {email} for post {post.id}: {e}")
+        else:
+            sent += 1
+    return sent
 
 
 @blueprint.route("/<post_id>/share", methods=["POST"])
 def share_submit(post_id: str) -> Response:
-    """Sending emails to share recipients and increment post.share_count."""
+    """Send the share mails, then count the shares that went out."""
     user = cast(User, g.user)
-    if not user or user.is_anonymous:
-        msg = "Access denied"
-        raise Forbidden(msg)
 
     emails = _get_form_emails()
     if not emails:
         msg = "Veuillez saisir au moins une adresse mail valide."
         raise BadRequest(msg)
+    if len(emails) > MAX_SHARE_RECIPIENTS:
+        msg = f"Vous pouvez partager avec {MAX_SHARE_RECIPIENTS} destinataires au plus."
+        raise BadRequest(msg)
 
     post = get_public_obj(post_id, Post)
 
-    post.share_count += len(emails)
+    sent = _send_shared_content_mail(post, user, emails)
+    post.share_count += sent
     db.session.commit()
-
-    _send_shared_content_mail(post, user, emails)
 
     inner_html = (
         f'<span id="shares-{post.id}" class="font-medium text-gray-900" '
         f'hx-swap-oob="innerHTML">{post.share_count}</span>'
     )
     response = make_response(inner_html, 200)
-    toast(response, f"Publication partagée avec {len(emails)} destinataire(s).")
+    message = f"Publication partagée avec {sent} destinataire(s)."
+    if failed := len(emails) - sent:
+        message += f" {failed} envoi(s) en échec."
+    toast(response, message)
     return response
 
 
 @blueprint.route("/<post_id>/alert_modal", methods=["GET"])
 def alert_modal(post_id: str) -> str:
     """HTMX modal for reporting content."""
-    user = cast(User, g.user)
-    if not user or user.is_anonymous:
-        msg = "Access denied"
-        raise Forbidden(msg)
     post = get_public_obj(post_id, Post)
     return render_template(
         "pages/wire/alert_modal.j2",
@@ -635,9 +639,6 @@ def alert_modal(post_id: str) -> str:
 def alert_submit(post_id: str) -> Response:
     """Handle content alert submission."""
     user = cast(User, g.user)
-    if not user or user.is_anonymous:
-        msg = "Access denied"
-        raise Forbidden(msg)
     post = get_public_obj(post_id, Post)
     post_type = "Communiqué" if isinstance(post, PressReleasePost) else "Article"
     post_author_name = post.owner.full_name if post.owner else ""
@@ -666,10 +667,6 @@ def _shorten_comment(comment: Comment) -> str:
 @blueprint.route("/comments/<comment_id>/alert_modal", methods=["GET"])
 def comment_alert_modal(comment_id: str) -> str:
     """HTMX modal for reporting a comment."""
-    user = cast(User, g.user)
-    if not user or user.is_anonymous:
-        msg = "Access denied"
-        raise Forbidden(msg)
     comment = get_obj(comment_id, Comment)
     return render_template(
         "pages/wire/alert_modal.j2",
@@ -684,9 +681,6 @@ def comment_alert_modal(comment_id: str) -> str:
 def comment_alert_submit(comment_id: str) -> Response:
     """Handle content alert submission."""
     user = cast(User, g.user)
-    if not user or user.is_anonymous:
-        msg = "Access denied"
-        raise Forbidden(msg)
     comment = get_obj(comment_id, Comment)
     comment_author_name = comment.owner.full_name if comment.owner else ""
     comment_url = url_for(comment, _external=True)

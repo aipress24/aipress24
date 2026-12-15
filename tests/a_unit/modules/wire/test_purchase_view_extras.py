@@ -37,7 +37,6 @@ from app.modules.wire.views.purchase import (
     _compute_vat_ttc,
     _exceeds_gift_cap,
     _filter_self_gift,
-    _parse_beneficiary_emails,
     _parse_beneficiary_ids,
 )
 
@@ -177,67 +176,6 @@ class TestParseBeneficiaryIds:
         # occasional duplicates from the resolver.
         raw = ["12", "34", "12", "56", "abc", "0", "78"]
         assert _parse_beneficiary_ids(raw) == [12, 34, 56, 78]
-
-
-class TestParseBeneficiaryEmails:
-    """The textarea accepts newline- AND comma-separated emails, and
-    the form field can repeat (one « blob » per textarea instance)."""
-
-    def test_empty_input_returns_empty_set(self):
-        assert _parse_beneficiary_emails([]) == set()
-
-    def test_single_blob_single_email(self):
-        assert _parse_beneficiary_emails(["alice@example.com"]) == {"alice@example.com"}
-
-    def test_newline_separated_emails(self):
-        blob = "alice@x.com\nbob@y.com"
-        assert _parse_beneficiary_emails([blob]) == {"alice@x.com", "bob@y.com"}
-
-    def test_comma_separated_emails(self):
-        blob = "alice@x.com,bob@y.com"
-        assert _parse_beneficiary_emails([blob]) == {"alice@x.com", "bob@y.com"}
-
-    def test_mixed_newline_and_comma(self):
-        blob = "alice@x.com, bob@y.com\ncarol@z.com"
-        assert _parse_beneficiary_emails([blob]) == {
-            "alice@x.com",
-            "bob@y.com",
-            "carol@z.com",
-        }
-
-    def test_multiple_blobs_are_unioned(self):
-        result = _parse_beneficiary_emails(
-            ["alice@x.com\nbob@y.com", "carol@z.com,dan@w.com"]
-        )
-        assert result == {
-            "alice@x.com",
-            "bob@y.com",
-            "carol@z.com",
-            "dan@w.com",
-        }
-
-    def test_emails_are_lowercased(self):
-        # The DB lookup uses `func.lower(email) IN (...)` so the input
-        # set must be lower-cased to match symmetrically.
-        result = _parse_beneficiary_emails(["Alice@Example.COM"])
-        assert result == {"alice@example.com"}
-
-    def test_whitespace_is_stripped(self):
-        result = _parse_beneficiary_emails(["  alice@x.com  ,\n bob@y.com\n"])
-        assert result == {"alice@x.com", "bob@y.com"}
-
-    def test_empty_chunks_are_dropped(self):
-        # Blank lines and trailing commas are common in copy-paste —
-        # they must not become empty-string « emails ».
-        result = _parse_beneficiary_emails(["alice@x.com,\n\n,bob@y.com,"])
-        assert result == {"alice@x.com", "bob@y.com"}
-        assert "" not in result
-
-    def test_duplicates_collapsed_by_set_semantics(self):
-        result = _parse_beneficiary_emails(
-            ["a@x.com\nA@X.COM\na@x.com", "A@x.com,a@X.com"]
-        )
-        assert result == {"a@x.com"}
 
 
 class TestFilterSelfGift:

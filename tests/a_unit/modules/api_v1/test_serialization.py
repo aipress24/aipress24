@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from app.modules.api_v1.models import ApiToken
 from app.modules.api_v1.schemas import ArticleSchema, MemberSchema, page_links
 from app.modules.api_v1.security import (
@@ -91,6 +93,18 @@ def test_member_schema_redacts_pii() -> None:
         assert leaked not in out
     assert out["_links"]["self"]["href"] == "/api/v1/members/7"
     assert out["metiers"] == []  # profile is None -> safe default
+
+
+def test_member_schema_lets_a_photo_failure_through() -> None:
+    def broken_photo(*args: Any, **kwargs: Any) -> str:
+        msg = "unreadable photo"
+        raise ValueError(msg)
+
+    member = SimpleNamespace(id=7, organisation_id=None, profile=None)
+    member.photo_image_signed_url = broken_photo
+
+    with pytest.raises(ValueError, match="unreadable photo"):
+        MemberSchema().dump(member)
 
 
 def test_page_links() -> None:

@@ -21,6 +21,7 @@ from wtforms import (
 )
 
 from app.flask.extensions import db
+from app.flask.sqla import get_public_obj
 from app.models.auth import User
 from app.models.lifecycle import PublicationStatus
 from app.modules.biz import blueprint
@@ -34,7 +35,6 @@ from app.modules.biz.views._offers_common import (
     default_new_offer_status,
     emitter_org_id_for,
     euros_to_cents,
-    get_offer_or_404,
     get_user_application,
     handle_apply,
     list_applications,
@@ -98,10 +98,7 @@ def get_project_category_choices() -> list[tuple[str, str]]:
     instead of being re-sorted into alphabetical (Communication,
     Innovation, Journalisme).
     """
-    try:
-        rows = [name for _value, name in get_full_taxonomy("type_projets")]
-    except Exception:
-        rows = []
+    rows = [name for _value, name in get_full_taxonomy("type_projets")]
     return _build_category_choices(rows)
 
 
@@ -111,17 +108,10 @@ def _build_subtypes_for_taxonomies(
 ) -> dict[str, list[str]]:
     """Pure : given a loader callable + the taxonomy-name mapping,
     return the per-category subtype lists.
-
-    A loader exception on any taxonomy degrades to an empty list for
-    that category — the template simply renders an empty select for
-    that branch.
     """
     out: dict[str, list[str]] = {}
     for cat, taxonomy_name in taxonomies.items():
-        try:
-            out[cat] = list(loader(taxonomy_name))
-        except Exception:
-            out[cat] = []
+        out[cat] = list(loader(taxonomy_name))
     return out
 
 
@@ -242,7 +232,7 @@ def projects_new():
 
 @blueprint.route("/projects/<int:id>")
 def projects_detail(id: int):
-    project = get_offer_or_404(ProjectOffer, id)
+    project = get_public_obj(id, ProjectOffer)
     user = cast(User, g.user)
 
     user_application = None
@@ -260,13 +250,13 @@ def projects_detail(id: int):
 
 @blueprint.route("/projects/<int:id>/apply", methods=["POST"])
 def projects_apply(id: int):
-    project = get_offer_or_404(ProjectOffer, id)
+    project = get_public_obj(id, ProjectOffer)
     return handle_apply(project, detail_endpoint=".projects_detail")
 
 
 @blueprint.route("/projects/<int:id>/applications")
 def projects_applications(id: int):
-    project = get_offer_or_404(ProjectOffer, id)
+    project = get_public_obj(id, ProjectOffer)
     require_owner(project)
     return render_template(
         "pages/projects/applications.j2",
@@ -280,7 +270,7 @@ def projects_applications(id: int):
     "/projects/<int:id>/applications/<int:app_id>/select", methods=["POST"]
 )
 def projects_application_select(id: int, app_id: int):
-    project = get_offer_or_404(ProjectOffer, id)
+    project = get_public_obj(id, ProjectOffer)
     message = (request.form.get("decision_message") or "").strip()
     return update_application_status(
         project,
@@ -295,7 +285,7 @@ def projects_application_select(id: int, app_id: int):
     "/projects/<int:id>/applications/<int:app_id>/reject", methods=["POST"]
 )
 def projects_application_reject(id: int, app_id: int):
-    project = get_offer_or_404(ProjectOffer, id)
+    project = get_public_obj(id, ProjectOffer)
     message = (request.form.get("decision_message") or "").strip()
     return update_application_status(
         project,
@@ -308,5 +298,5 @@ def projects_application_reject(id: int, app_id: int):
 
 @blueprint.route("/projects/<int:id>/fill", methods=["POST"])
 def projects_fill(id: int):
-    project = get_offer_or_404(ProjectOffer, id)
+    project = get_public_obj(id, ProjectOffer)
     return mark_filled(project, ".projects_detail")

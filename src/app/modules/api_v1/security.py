@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from flask import g
@@ -21,11 +22,15 @@ from sqlalchemy.orm import Session
 
 from app.models.auth import User
 
-from .models import ApiToken, _utcnow
+from .models import ApiToken, _as_utc, _utcnow
 
 # Human-facing prefix so a leaked string is recognisable as an AIpress24
 # API token (helps secret-scanning tools flag it).
 TOKEN_PREFIX = "a24_"  # noqa: S105 - a public identifier prefix, not a secret
+
+# How precise the last-used stamp is: a token in steady use is written once
+# per period, not once per request.
+LAST_USED_RESOLUTION = timedelta(minutes=5)
 
 
 class Scope(StrEnum):
@@ -103,9 +108,17 @@ def parse_bearer_header(header_value: str | None) -> str:
     return parts[1].strip()
 
 
-def touch(token: ApiToken) -> None:
-    """Record that a token was just used (best-effort last-seen stamp)."""
-    token.last_used_at = _utcnow()
+def touch(token: ApiToken, now: datetime | None = None) -> bool:
+    """Record that a token was just used; return whether the stamp changed.
+
+    The stamp moves at most once per `LAST_USED_RESOLUTION`.
+    """
+    now = now or _utcnow()
+    last_used_at = _as_utc(token.last_used_at)
+    if last_used_at is not None and now - last_used_at < LAST_USED_RESOLUTION:
+        return False
+    token.last_used_at = now
+    return True
 
 
 # --- per-request identity (thin accessors over ``g``) ---------------------

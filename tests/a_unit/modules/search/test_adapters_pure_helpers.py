@@ -187,9 +187,8 @@ class TestFormatTags:
 
 class TestTags:
     """``_tags`` is the loader-injected wrapper. The default loader is
-    the real DB-backed ``get_tags`` (and the try/except is the
-    production safety net for the no-session path). Tests inject a
-    real callable instead of patching — that's the Pattern B contract."""
+    the real DB-backed ``get_tags``. Tests inject a real callable
+    instead of patching — that's the Pattern B contract."""
 
     def test_loader_result_is_rendered(self):
         def loader(_obj):
@@ -208,16 +207,15 @@ class TestTags:
         _tags(sentinel, loader=loader)
         assert captured == [sentinel]
 
-    def test_loader_exception_is_swallowed(self):
-        """Production safety net: tag lookups happen on event-handler
-        paths that may run before the app context is set up. A failing
-        loader must NOT propagate — return ``""`` instead."""
+    def test_a_failing_loader_is_not_taken_for_no_tags(self):
+        """A document indexed without its tags would look complete."""
 
         def loader(_obj):
-            msg = "no app context"
+            msg = "the tag lookup failed"
             raise RuntimeError(msg)
 
-        assert _tags(object(), loader=loader) == ""
+        with pytest.raises(RuntimeError, match="tag lookup"):
+            _tags(object(), loader=loader)
 
     def test_loader_returning_empty_yields_empty_string(self):
         def loader(_obj):

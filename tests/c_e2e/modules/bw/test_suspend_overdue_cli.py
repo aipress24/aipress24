@@ -40,6 +40,9 @@ def _make_bw_with_past_due_sub(session, *, days_overdue: int, email: str):
     )
     session.add(bw)
     session.flush()
+    org.bw_id = bw.id
+    org.bw_active = bw.bw_type
+    org.bw_name = bw.name
     sub = Subscription(
         business_wall_id=bw.id,
         pricing_field="employee_count",
@@ -67,6 +70,8 @@ class TestSuspendOverdueCLI:
         fresh_db.session.refresh(bw)
         assert bw.status == BWStatus.SUSPENDED.value
         assert "1 BW(s) suspended" in result.output
+        org = fresh_db.session.get(Organisation, bw.organisation_id)
+        assert (org.bw_id, org.bw_active, org.bw_name) == (None, None, "")
 
     def test_keeps_bw_within_grace(self, fresh_db, app):
         bw = _make_bw_with_past_due_sub(
@@ -91,3 +96,16 @@ class TestSuspendOverdueCLI:
         assert result.exit_code == 0, result.output
         fresh_db.session.refresh(bw)
         assert bw.status == BWStatus.SUSPENDED.value
+
+    def test_leaves_a_cancelled_bw_cancelled(self, fresh_db, app):
+        bw = _make_bw_with_past_due_sub(
+            fresh_db.session, days_overdue=8, email="closed@press.example"
+        )
+        bw.status = BWStatus.CANCELLED.value
+        fresh_db.session.commit()
+
+        result = CliRunner().invoke(suspend_overdue, [])
+
+        assert result.exit_code == 0, result.output
+        fresh_db.session.refresh(bw)
+        assert bw.status == BWStatus.CANCELLED.value

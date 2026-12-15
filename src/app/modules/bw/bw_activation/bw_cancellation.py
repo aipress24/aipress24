@@ -6,7 +6,7 @@
 
 This module coordinates the application-side cancellation of a Business Wall.
 
-- Suspending the BW itself.
+- Marking the BW CANCELLED.
 - Updating the local records.
 - Clearing organisation, BW and user, BW links.
 """
@@ -17,12 +17,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+import sqlalchemy as sa
+
 from app.enums import BWStatus
 from app.flask.extensions import db
 from app.models.auth import User
 from app.models.invitation import Invitation
-from app.models.organisation import Organisation
 from app.modules.bw.bw_activation.bw_creation import ensure_bw_owner_role
+from app.modules.bw.bw_activation.bw_invitation import strip_partner_roles
 from app.modules.bw.bw_activation.models import (
     BusinessWall,
     Partnership,
@@ -44,17 +46,6 @@ def _local_subscription_cancel(subscription) -> None:
     subscription.status = SubscriptionStatus.CANCELLED.value
     subscription.cancelled_at = datetime.now(UTC)
     subscription.stripe_subscription_id = None
-
-
-def _clear_organisation_bw_link(bw: BusinessWall) -> None:
-    """Clear the BW link on the BW's organisation, if still pointing to it."""
-    if not bw.organisation_id:
-        return
-    org = db.session.get(Organisation, bw.organisation_id)
-    if org is not None and org.bw_id == bw.id:
-        org.bw_id = None
-        org.bw_active = None
-        org.bw_name = ""
 
 
 def _clear_users_selected_bw(bw_id: UUID) -> int:
@@ -85,17 +76,26 @@ def _clear_role_assignments_for_bw(bw_id: UUID) -> int:
     return len(assignments)
 
 
-def _clear_partnerships_for_bw(bw_id: UUID) -> int:
-    """Delete partnerships related to a Business Wall.
+def _clear_partnerships_for_bw(bw: BusinessWall) -> int:
+    """Delete the partnerships a Business Wall takes part in, as client or
+    as partner agency. On the agency side, the roles the partnership gave
+    the agency's members on the client wall go too.
 
     Returns the number of partnerships deleted.
     """
     partnerships = list(
         db.session.scalars(
-            db.select(Partnership).where(Partnership.business_wall_id == bw_id)
+            sa.select(Partnership).where(
+                sa.or_(
+                    Partnership.business_wall_id == bw.id,
+                    Partnership.partner_bw_id == str(bw.id),
+                )
+            )
         ).all()
     )
     for partnership in partnerships:
+        if partnership.business_wall_id != bw.id:
+            strip_partner_roles(partnership.business_wall, bw)
         db.session.delete(partnership)
     return len(partnerships)
 
@@ -119,12 +119,12 @@ def close_business_wall_locally(
     bw: BusinessWall,
     commit: bool = True,
 ) -> dict[str, bool | str | int | None]:
-    """Suspend a Business Wall and clean up local references.
+    """Close a Business Wall (status CANCELLED) and clean up local references.
 
     Function is idempotent.
 
     Args:
-        bw: The BusinessWall to suspend.
+        bw: The BusinessWall to close.
         commit: Whether to "db.session.commit()" at the end.
 
     Returns:
@@ -141,12 +141,12 @@ def close_business_wall_locally(
         "cleared_invitations_count": 0,
     }
 
-    bw.status = BWStatus.SUSPENDED.value
+    bw.status = BWStatus.CANCELLED.value
     _local_subscription_cancel(bw.subscription)
-    _clear_organisation_bw_link(bw)
+    bw.mirror_on_organisation()
     result["cleared_users_count"] = _clear_users_selected_bw(bw.id)
     result["cleared_role_assignments_count"] = _clear_role_assignments_for_bw(bw.id)
-    result["cleared_partnerships_count"] = _clear_partnerships_for_bw(bw.id)
+    result["cleared_partnerships_count"] = _clear_partnerships_for_bw(bw)
     result["cleared_invitations_count"] = _clear_invitations_for_bw(bw.id)
 
     if commit:
@@ -171,10 +171,7 @@ def reopen_business_wall(bw: BusinessWall) -> bool:
     if bw.subscription is not None:
         bw.subscription.status = SubscriptionStatus.ACTIVE.value
         bw.subscription.cancelled_at = None
-    if org is not None:
-        org.bw_id = bw.id
-        org.bw_active = bw.bw_type
-        org.bw_name = bw.name or org.bw_name or org.name or ""
+    bw.mirror_on_organisation(org)
     ensure_bw_owner_role(bw)
     return True
 

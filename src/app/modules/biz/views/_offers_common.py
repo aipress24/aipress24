@@ -13,10 +13,11 @@ checks. Per-type view modules delegate here.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Protocol, cast
+from typing import Any, cast
 
+import sqlalchemy as sa
+import sqlalchemy.exc
 from flask import flash, g, redirect, request, url_for
-from sqlalchemy.orm import Mapped
 from werkzeug.exceptions import Forbidden, NotFound
 
 from app.flask.extensions import db
@@ -37,36 +38,6 @@ from app.modules.bw.bw_activation.user_utils import (
     get_selected_business_wall_for_user,
 )
 from app.ui.money import euros_to_cents as _euros_to_cents
-
-
-class _OfferModel(Protocol):
-    """Columns `get_offer_or_404` reads for its visibility check."""
-
-    status: Mapped[Any]
-    owner_id: Mapped[int]
-
-
-def get_offer_or_404(model: type, id: int):
-    """Load an offer of the given type, enforce visibility rules.
-
-    Visible to anyone when `status == PUBLIC`. Also visible to the
-    owner and admins when `status == PENDING` (moderation in progress)
-    so the submitter can still see and edit their offer.
-    """
-    offer = db.session.get(model, id)
-    if offer is None:
-        raise NotFound
-    # `model` is a bare `type`, so `db.session.get` yields an untyped row ;
-    # view it through `_OfferModel` for the visibility columns without
-    # changing the returned object's type.
-    o = cast("_OfferModel", offer)
-    if o.status == PublicationStatus.PUBLIC:
-        return offer
-    if o.status == PublicationStatus.PENDING:
-        user = cast(User, g.user)
-        if not user.is_anonymous and user.id == o.owner_id:
-            return offer
-    raise NotFound
 
 
 def emitter_org_id_for(user: User) -> int | None:
@@ -135,7 +106,14 @@ def handle_apply(offer, *, detail_endpoint: str, cv_url: str = ""):
         cv_url=cv_url,
     )
     db.session.add(application)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except sa.exc.IntegrityError:
+        # A concurrent submission of the same candidature won the race on
+        # the (offer, applicant) unique constraint.
+        db.session.rollback()
+        flash("Vous avez déjà candidaté à cette offre.", "info")
+        return redirect(url_for(detail_endpoint, id=offer.id))
 
     notify_emitter_of_application(mission=offer, application=application)
     # Persist the in-app cloche the notify helper added — it only

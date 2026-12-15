@@ -822,9 +822,9 @@ class AvisEnqueteService:
         officer pool (BWPRi internal + BWPRe via active partnerships —
         see ``press_officer_emails``), creates a new ContactAvisEnquete
         for the press officer marked as suggested by the original
-        expert, posts an in-app notification, and sends the avis-
-        d'enquête e-mail. Mirrors ``suggest_colleague`` (« non-mais »
-        branch) at the service layer.
+        expert and posts an in-app notification. Mirrors
+        ``suggest_colleague`` (« non-mais » branch) at the service layer.
+        The caller commits, then mails with ``send_chained_contact_email``.
 
         The caller (view) is responsible for storing
         ``contact.email_relation_presse`` and for committing the
@@ -879,14 +879,6 @@ class AvisEnqueteService:
         message = _format_suggested_message(original_expert.full_name, avis.title)
         self._notification_service.post(pr_user, message, url)
 
-        self.send_avis_enquete_emails(
-            avis=avis,
-            experts=[pr_user],
-            urls=[url],
-            sender=contact.journaliste,
-            suggested_by_name=original_expert.full_name,
-        )
-
         record_notifications(self._db_session, [pr_user], avis)
         self._db_session.flush()
 
@@ -902,9 +894,9 @@ class AvisEnqueteService:
 
         Validates the colleague (same org, active, not already contacted
         for this avis), creates a new ContactAvisEnquete for them marked
-        as suggested by the original expert, posts an in-app notification,
-        sends the avis-d'enquête email with a "suggéré par" banner, and
-        records the notification for audit. Anti-spam cap is bypassed on
+        as suggested by the original expert, posts an in-app notification
+        and records the notification for audit. The caller commits, then
+        mails with ``send_chained_contact_email``. Anti-spam cap is bypassed on
         purpose — suggestions are rare and explicitly member-triggered.
 
         The caller is responsible for setting the original contact's
@@ -947,14 +939,6 @@ class AvisEnqueteService:
         message = _format_notify_avis_message(avis.title)
         self._notification_service.post(colleague, message, url)
 
-        self.send_avis_enquete_emails(
-            avis=avis,
-            experts=[colleague],
-            urls=[url],
-            sender=contact.journaliste,
-            suggested_by_name=suggester.full_name,
-        )
-
         # Record so analytics are consistent, but don't count against the
         # cap — we bypassed it on purpose.
         record_notifications(self._db_session, [colleague], avis)
@@ -962,21 +946,27 @@ class AvisEnqueteService:
 
         return new_contact
 
+    def send_chained_contact_email(
+        self, new_contact: ContactAvisEnquete, url: str
+    ) -> None:
+        """Mail the person `suggest_colleague` or `associate_press_officer`
+        added to the avis, naming who suggested them.
+
+        Call it once the new contact is committed: a mail must not
+        announce a contact the commit could still undo.
+        """
+        suggester = new_contact.suggested_by_user
+        self.send_avis_enquete_emails(
+            avis=new_contact.avis_enquete,
+            experts=[new_contact.expert],
+            urls=[url],
+            sender=new_contact.journaliste,
+            suggested_by_name=suggester.full_name if suggester else "",
+        )
+
     # ----------------------------------------------------------------
     # Queries
     # ----------------------------------------------------------------
-
-    def get_contact(self, contact_id: int) -> ContactAvisEnquete | None:
-        """
-        Get a contact by ID.
-
-        Args:
-            contact_id: ID of the contact
-
-        Returns:
-            ContactAvisEnquete or None if not found
-        """
-        return self._db_session.query(ContactAvisEnquete).get(contact_id)
 
     def get_contact_for_avis(
         self,

@@ -29,6 +29,7 @@ from .conftest import _email, _mint_token, _role
 URL = "/api/v1/me/profile"
 LEADER = "P014"
 STARTUP = "P018"
+ACADEMIC = "P028"
 MEUDON = "FRA / 92190 Meudon"
 JSON_FIELDS = (
     "show_contact_details",
@@ -331,6 +332,20 @@ def test_the_type_of_profile_changes(
     # It asks for a transformation, which this member has not given.
     response = _patch(client, member, type="P021")
     assert "transformation_majeure" in response.get_json()["errors"]
+
+
+def test_a_change_of_community_awaits_a_moderator(
+    client: FlaskClient, member: SimpleNamespace
+) -> None:
+    # An academic profile asks nothing this member has not answered.
+    dry = _patch(client, member, dry_run=True, type=ACADEMIC).get_json()
+    report = _patch(client, member, type=ACADEMIC).get_json()
+
+    assert dry["awaiting_validation"]
+    assert report["awaiting_validation"]
+    profile = _get(client, member)
+    assert profile["awaiting_validation"]
+    assert profile["type"] == LEADER
 
 
 def test_another_type_is_described(

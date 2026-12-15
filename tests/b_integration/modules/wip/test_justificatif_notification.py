@@ -36,7 +36,6 @@ from app.modules.wip.services.newsroom.justificatif_notification import (
     notify_avis_participants_of_justificatif,
     send_justificatif_emails,
 )
-from app.modules.wire.models import ArticlePost
 from app.services.notifications import NotificationService
 
 if TYPE_CHECKING:
@@ -138,30 +137,14 @@ def avis(
 
 
 @pytest.fixture
-def article(
-    db_session: Session, journalist: User, media_org: Organisation
-) -> ArticlePost:
-    p = ArticlePost(
-        title="Article tiré de l'enquête",
-        owner_id=journalist.id,
-        publisher_id=media_org.id,
-        status=PublicationStatus.PUBLIC,
-        published_at=arrow.utcnow(),
-    )
-    db_session.add(p)
-    db_session.flush()
-    return p
-
-
-@pytest.fixture
-def wip_article(db_session: Session, journalist: User, media_org: Organisation):
+def article(db_session: Session, journalist: User, media_org: Organisation) -> Article:
     """A WIP `Article` (nrm_article table) — matches what
     `ArticlesWipView.notify` passes to the notification service and
     what `_article_title_for` reads back in the opportunities view."""
 
     now = arrow.utcnow()
     a = Article(
-        titre="Article WIP tiré de l'enquête",
+        titre="Article tiré de l'enquête",
         owner_id=journalist.id,
         media_id=media_org.id,
         commanditaire_id=journalist.id,
@@ -179,7 +162,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         self,
         app,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
         expert_b: User,
@@ -203,7 +186,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         self,
         app,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
         media_org: Organisation,
@@ -252,7 +235,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         self,
         app,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
     ):
@@ -292,7 +275,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         self,
         app,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
         expert_b: User,
@@ -330,7 +313,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         self,
         app,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
     ):
         with app.test_request_context("/"):
@@ -348,7 +331,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
         expert_b: User,
@@ -376,7 +359,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
         expert_b: User,
@@ -407,7 +390,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
     ):
         """A stale recipient id (never materialised in `aut_user`)
@@ -432,7 +415,7 @@ class TestNotifyAvisParticipantsOfJustificatif:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
         expert_b: User,
@@ -521,7 +504,7 @@ class TestRenderJustificatifsTab:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        wip_article,
+        article,
         journalist: User,
         expert_a: User,
     ):
@@ -530,7 +513,7 @@ class TestRenderJustificatifsTab:
 
         with app.test_request_context("/"):
             _notify_and_mail(
-                article=wip_article,
+                article=article,
                 avis_enquete=avis,
                 recipient_user_ids=[expert_a.id],
                 journalist=journalist,
@@ -545,7 +528,7 @@ class TestRenderJustificatifsTab:
         assert invitation is not None
         loaded_article = db_session.get(Article, invitation.article_id)
         assert loaded_article is not None
-        assert loaded_article.titre == wip_article.titre
+        assert loaded_article.titre == article.titre
         loaded_journalist = db_session.get(User, invitation.journalist_id)
         assert loaded_journalist is not None
         assert loaded_journalist.full_name == journalist.full_name
@@ -610,7 +593,7 @@ class TestNotifyIsIdempotent:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
         expert_b: User,
@@ -657,7 +640,7 @@ class TestNotifyIsIdempotent:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         expert_a: User,
     ):
@@ -690,7 +673,7 @@ class TestNotifyIsIdempotent:
         app,
         db_session: Session,
         avis: AvisEnquete,
-        article: ArticlePost,
+        article: Article,
         journalist: User,
         media_org: Organisation,
         expert_a: User,

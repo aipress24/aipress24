@@ -202,6 +202,9 @@ class TestNotifyFromAvis:
         assert len(rows) == 1
         assert rows[0].recipient_user_id == e.id
         assert rows[0].contact_avis_enquete_id == contact.id
+        # The mails wait for the caller's commit.
+        assert no_mail.call_count == 0
+        svc.send_mails(notif)
         assert no_mail.call_count == 1
 
     def test_empty_url_raises(
@@ -307,6 +310,9 @@ class TestNotifyFreeForm:
         assert {r.recipient_user_id for r in rows} == {e1.id, e2.id}
         # No contact_avis_enquete_id in mode B
         assert all(r.contact_avis_enquete_id is None for r in rows)
+        # The mails wait for the caller's commit.
+        assert no_mail.call_count == 0
+        svc.send_mails(notif)
         assert no_mail.call_count == 2
 
     def test_inactive_users_dropped(

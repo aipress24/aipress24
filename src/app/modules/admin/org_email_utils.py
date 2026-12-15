@@ -16,20 +16,27 @@ from .invitations import (
 from .utils import get_user_per_email, remove_user_organisation, set_user_organisation
 
 
-def remove_members_emails(org: Organisation, mails_to_remove: set[str]) -> None:
-    """Remove members from organisation by emails."""
+def remove_members_emails(org: Organisation, mails_to_remove: set[str]) -> list[str]:
+    """Remove members from organisation by emails; return the refusals."""
+    errors = []
     for member in org.members:
-        if member.email.lower() in mails_to_remove:
-            remove_user_organisation(member)
+        if member.email.lower() not in mails_to_remove:
+            continue
+        if error := remove_user_organisation(member):
+            errors.append(f"{member.email} : {error}")
+    return errors
 
 
-def add_members_emails(org: Organisation, mails_to_add: set[str]) -> None:
-    """Add members to organisation by emails."""
+def add_members_emails(org: Organisation, mails_to_add: set[str]) -> list[str]:
+    """Add members to organisation by emails; return the refusals."""
+    errors = []
     for mail in mails_to_add:
         user = get_user_per_email(mail)
         if not user:
             continue
-        set_user_organisation(user, org)
+        if error := set_user_organisation(user, org):
+            errors.append(f"{user.email} : {error}")
+    return errors
 
 
 def change_members_emails(
@@ -37,8 +44,8 @@ def change_members_emails(
     raw_mails: str,
     remove_only: bool = False,
     never_remove: str | list[str] | None = None,
-) -> None:
-    """Update organisation members by emails."""
+) -> list[str]:
+    """Update organisation members by emails; return the refusals."""
     updated_mails = set(raw_mails.lower().split())
 
     if never_remove:
@@ -53,13 +60,13 @@ def change_members_emails(
     mails_to_remove = {
         m for m in current_emails if m not in updated_mails and m not in keep_mails
     }
-    remove_members_emails(org, mails_to_remove)
+    errors = remove_members_emails(org, mails_to_remove)
 
     if remove_only:
-        return
+        return errors
 
     mails_to_add = {m for m in updated_mails if m not in current_emails}
-    add_members_emails(org, mails_to_add)
+    return errors + add_members_emails(org, mails_to_add)
 
 
 def change_invitations_emails(

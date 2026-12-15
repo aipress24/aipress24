@@ -1,10 +1,12 @@
 """Cron actor: catch-up search-index rebuild.
 
 Live indexing happens via domain signals (see
-``app.modules.search.receivers``). This hourly job is a safety net —
-it re-walks the database and rebuilds the index from scratch in case
-a signal was dropped (worker crash, transient broker error, race
-between request commit and worker pickup).
+``app.modules.search.receivers``), whose jobs are queued once the
+request commits. This hourly job is a safety net for a job that was
+lost (worker crash, broker error): it re-walks the database and makes
+the public documents the whole index, in one writer commit that also
+drops the documents no longer public. While it runs, live jobs find
+the index locked and Dramatiq retries them.
 
 Runs at HH:15 to avoid colliding with the reputation actor at HH:00.
 """

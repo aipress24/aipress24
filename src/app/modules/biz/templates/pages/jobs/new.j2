@@ -83,7 +83,7 @@
                 Jobs sous forme de notifications.
             </p>
             <form method="post"
-                  x-data="{ statut: '{{ form.statut.data or '' }}' }"
+                  x-data='{ statut: {{ (form.statut.data or "")|tojson }} }'
                   class="bg-white p-6 rounded-lg shadow">
                 {{ render_field(form.title) }}
                 {{ render_field(form.description, extra_class="min-h-[160px]") }}
@@ -113,7 +113,7 @@
                 {# Formulaire Professionnel #}
                 <template x-if="statut === 'STATUT / Professionnel.le'">
                     <div class="border-t border-gray-200 pt-4 mt-2"
-                         x-data="{ domain_pro: '{{ form.domain_pro.data or '' }}' }">
+                         x-data='{ domain_pro: {{ (form.domain_pro.data or "")|tojson }} }'>
                         <p class="text-sm font-medium text-gray-700 mb-3">
                             Fiche descriptive (réservée aux offres Professionnel)
                         </p>

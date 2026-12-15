@@ -19,20 +19,21 @@ Workflow expected by Erick (2026-05-22) :
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
+import sqlalchemy as sa
 from svcs.flask import container
 
 from app.flask.extensions import db
 from app.logging import report_failure
 from app.models.lifecycle import PublicationStatus
 from app.modules.wip.models.newsroom.commande import Commande
+from app.modules.wip.models.newsroom.sujet import Sujet
 from app.modules.wip.redac_chef import is_redac_chef_of_org
 from app.services.notifications import NotificationService
 
 if TYPE_CHECKING:
     from app.models.auth import User
-    from app.modules.wip.models.newsroom.sujet import Sujet
 
 
 # ── Pure decision helpers ───────────────────────────────────────────
@@ -143,6 +144,27 @@ def is_notification_eligible(author: Any) -> bool:
 # ── Orchestrators ───────────────────────────────────────────────────
 
 
+def check_can_decide(sujet: Sujet, user: User) -> None:
+    """Raise `ValueError` unless `user` may accept or refuse `sujet`.
+
+    Only the rédac chef of the target media, and only a PUBLIC (received)
+    sujet. Membership of the target media is required on top of
+    `is_redac_chef_of_org`, which also admits a Business Wall manager
+    from another organisation.
+    """
+    validate_basic_acceptance(
+        accepter_org_id=user.organisation_id,
+        sujet_media_id=sujet.media_id,
+        sujet_status=sujet.status,
+    )
+    if not is_redac_chef_of_org(user, sujet.media_id):
+        msg = (
+            "User is not authorized to decide on this sujet — only the "
+            "rédac chef of the target media may accept or refuse it"
+        )
+        raise ValueError(msg)
+
+
 def accept_sujet_as_commande(
     sujet: Sujet,
     accepter: User,
@@ -151,33 +173,20 @@ def accept_sujet_as_commande(
     """Materialise a Commande from `sujet`, move sujet to ACCEPTED.
 
     Args:
-        sujet: the PUBLIC sujet to accept. Must be in PUBLIC status.
-        accepter: the user accepting (= the rédac chef). Their
-            organisation_id must match `sujet.media_id` AND they must
-            qualify as rédac chef of that organisation (security
-            VULN-001 — without the rédac chef check, any ordinary
-            journalist at the target media could hijack the sujet).
+        sujet: the PUBLIC sujet to accept.
+        accepter: the user accepting, who must pass `check_can_decide`.
         date_parution_prevue: optional publication date for the commande.
 
     Returns:
         the newly-created (and flushed) Commande row.
 
     Raises:
-        ValueError: if the accepter isn't authorised or the sujet
-            isn't in PUBLIC status.
+        ValueError: if the accepter isn't authorised, or the sujet isn't
+            PUBLIC in the database — a concurrent acceptance or refusal
+            got there first.
     """
-    validate_basic_acceptance(
-        accepter_org_id=accepter.organisation_id,
-        sujet_media_id=sujet.media_id,
-        sujet_status=sujet.status,
-    )
-
-    if not is_redac_chef_of_org(accepter, sujet.media_id):
-        msg = (
-            "User is not authorized to accept this sujet — only the "
-            "rédac chef of the target media may accept (#0132 pt 1)"
-        )
-        raise ValueError(msg)
+    check_can_decide(sujet, accepter)
+    _move_out_of_public(sujet, PublicationStatus.ACCEPTED)
 
     effective_date = date_parution_prevue or getattr(
         sujet, "date_parution_prevue", None
@@ -191,37 +200,41 @@ def accept_sujet_as_commande(
     commande = Commande(**payload)
     db.session.add(commande)
     db.session.flush()
-
-    sujet.status = PublicationStatus.ACCEPTED
-
     return commande
 
 
 def refuse_sujet(sujet: Sujet, refuser: User) -> None:
     """Refuse a received sujet — mark it REJECTED without creating a Commande.
 
-    Ticket #0225 : the rédac chef may refuse a proposal, not only accept
-    it. Same authorization gate as acceptance (VULN-001) : only the rédac
-    chef of the target media, and only a PUBLIC (received) sujet.
+    Same gate as acceptance (`check_can_decide`).
 
     Raises:
-        ValueError: if the refuser isn't authorised or the sujet isn't in
-            PUBLIC status.
+        ValueError: if the refuser isn't authorised or the sujet isn't
+            PUBLIC in the database.
     """
-    validate_basic_acceptance(
-        accepter_org_id=refuser.organisation_id,
-        sujet_media_id=sujet.media_id,
-        sujet_status=sujet.status,
-    )
+    check_can_decide(sujet, refuser)
+    _move_out_of_public(sujet, PublicationStatus.REJECTED)
 
-    if not is_redac_chef_of_org(refuser, sujet.media_id):
-        msg = (
-            "User is not authorized to refuse this sujet — only the "
-            "rédac chef of the target media may refuse (#0225)"
+
+def _move_out_of_public(sujet: Sujet, status: PublicationStatus) -> None:
+    """Set `status` on `sujet` only if the database still holds it PUBLIC.
+
+    The conditional update is the claim: of two concurrent decisions on
+    one sujet, the second updates no row and is refused.
+    """
+    result = db.session.execute(
+        sa.update(Sujet)
+        .where(
+            Sujet.id == sujet.id,
+            Sujet.status == PublicationStatus.PUBLIC,
         )
+        .values(status=status)
+        .execution_options(synchronize_session=False)
+    )
+    if cast(sa.CursorResult, result).rowcount != 1:
+        msg = f"Cannot decide on sujet {sujet.id}: not in PUBLIC status any more"
         raise ValueError(msg)
-
-    sujet.status = PublicationStatus.REJECTED
+    db.session.expire(sujet, ["status"])
 
 
 def notify_author_of_sujet_acceptance(

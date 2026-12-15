@@ -133,7 +133,7 @@ def test_pending_offer_visible_to_owner(app: Flask, db_session: Session, emitter
 
 
 def test_pending_offer_invisible_to_other_user(
-    app: Flask, db_session: Session, emitter: User, admin: User
+    app: Flask, db_session: Session, emitter: User
 ):
     mission = MissionOffer(
         title="Hidden from strangers",
@@ -143,12 +143,33 @@ def test_pending_offer_invisible_to_other_user(
         owner_id=emitter.id,
     )
     db_session.add(mission)
+    stranger = User(email=_unique_email(), active=True)
+    stranger.photo = b""
+    db_session.add(stranger)
     db_session.commit()
 
-    # admin logged in as a regular biz user hitting /biz/missions/<id>
-    other_client = make_authenticated_client(app, admin)
+    other_client = make_authenticated_client(app, stranger)
     response = other_client.get(f"/biz/missions/{mission.id}")
     assert response.status_code == 404
+
+
+def test_admin_reads_a_pending_offer_before_moderating_it(
+    app: Flask, db_session: Session, emitter: User, admin: User
+):
+    """The moderation queue shows a truncated description: the admin opens
+    the offer itself to read it in full."""
+    mission = MissionOffer(
+        title="Awaiting moderation",
+        description="x",
+        status=PublicationStatus.PENDING,
+        mission_status=MissionStatus.OPEN,
+        owner_id=emitter.id,
+    )
+    db_session.add(mission)
+    db_session.commit()
+
+    response = make_authenticated_client(app, admin).get(f"/biz/missions/{mission.id}")
+    assert response.status_code == 200
 
 
 def test_admin_moderation_queue_lists_pending(

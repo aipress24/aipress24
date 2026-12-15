@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar
 
 from attr import define
@@ -133,8 +132,6 @@ class WireTabView(MethodView):
 
     def _get_posts(self, tabs: list[Tab], filter_bar: FilterBar) -> list:
         """Get posts for the active tab."""
-        from app.services.tagging import get_tags
-
         active_tab = None
         for tab in tabs:
             if tab.is_active:
@@ -146,23 +143,8 @@ class WireTabView(MethodView):
             raise RuntimeError(msg)
 
         posts = active_tab.get_posts(filter_bar)
-        posts = self._filter_posts_by_tag(posts, filter_bar, get_tags)
         _annotate_paid_consultations(posts)
         return posts
-
-    def _filter_posts_by_tag(
-        self, posts: list, filter_bar: FilterBar, get_tags: Callable
-    ) -> list:
-        """Filter posts by tag if specified."""
-        if not (tag := filter_bar.tag):
-            return posts
-
-        filtered_posts = []
-        for post in posts:
-            tags = [t["label"] for t in get_tags(post)]
-            if tag in tags:
-                filtered_posts.append(post)
-        return filtered_posts
 
 
 def _annotate_paid_consultations(posts: list) -> None:

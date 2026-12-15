@@ -173,26 +173,18 @@ class TestResolveJournalismFieldChoicesAllSucceed:
 
 
 class TestResolveJournalismFieldChoicesErrors:
-    """One key raises, another returns a non-list — the rest must
-    keep working. The policy must never let one bad ontology take
-    down the whole form."""
+    """A loader that raises propagates; a non-list answer is no choice."""
 
-    def test_raising_key_yields_empty_list(self):
-        """A loader exception for a single key is swallowed and that
-        key gets `[]`. The other keys are unaffected."""
+    def test_raising_key_propagates(self):
+        """A taxonomy that cannot be read is an error, not an empty select."""
         table: dict[str, Any] = {
             key: [(f"v-{key}", f"l-{key}")] for _, key in _JOURNALISM_TAXONOMY_FIELDS
         }
-        table["multi_langues"] = RuntimeError("ontology DB hiccup")
+        table["multi_langues"] = RuntimeError("ontology table missing")
         loader = _RecordingLoader(table)
 
-        out = _resolve_journalism_field_choices(loader)
-
-        assert out["langues"] == []
-        # Sibling field unaffected :
-        assert out["metiers_journalisme"] == [
-            ("v-multi_fonctions_journalisme", "l-multi_fonctions_journalisme"),
-        ]
+        with pytest.raises(RuntimeError, match="ontology table missing"):
+            _resolve_journalism_field_choices(loader)
 
     @pytest.mark.parametrize(
         "non_list_return",
@@ -218,19 +210,6 @@ class TestResolveJournalismFieldChoicesErrors:
         out = _resolve_journalism_field_choices(loader)
 
         assert out["langues"] == []
-
-    def test_every_key_raises_yields_all_empty(self):
-        """Worst-case smoke : every ontology is down. Every output
-        list must still be `[]` (not missing!) so the form renders
-        with empty selects rather than 500ing."""
-        boom = RuntimeError("everything is on fire")
-        loader = _RecordingLoader({key: boom for _, key in _JOURNALISM_TAXONOMY_FIELDS})
-
-        out = _resolve_journalism_field_choices(loader)
-
-        assert set(out) == {f for f, _ in _JOURNALISM_TAXONOMY_FIELDS}
-        for field_name, _ in _JOURNALISM_TAXONOMY_FIELDS:
-            assert out[field_name] == []
 
 
 class TestResolveJournalismFieldChoicesMappingArg:
