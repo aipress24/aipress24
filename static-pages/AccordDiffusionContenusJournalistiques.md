@@ -61,7 +61,7 @@ LA SOURCE JOURNALISTIQUE garantit également les droits liés aux visuels et a l
 
 # Article 5 - Modalités de rémunération
 
-AIPRESS24 percoit Ies paiements et reverse a LA SOURCE JOURNALISTIQUE 50 % HT du fruit de la vente par AlPRESS24, déduction faite des frais de transaction clairement identifiés.
+AIPRESS24 percoit Ies paiements et reverse a LA SOURCE JOURNALISTIQUE 70 % HT du fruit de la vente par AlPRESS24, déduction faite des frais de transaction clairement identifiés.
 
 Un minimum de rémunération de O,50 € HT par transaction est garanti pour la consultation d'un contenu journalistique.
 

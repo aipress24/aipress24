@@ -14,11 +14,11 @@ from app.settings.constants import PUBLISHER_REVENUE_SHARE_PERCENT
 
 @pytest.mark.parametrize(
     ("amount_cents", "share_cents"),
-    [(0, 0), (3000, 1500), (50, 25), (101, 51), (1, 1)],
+    [(0, 0), (3000, 2100), (50, 35), (101, 71), (2, 1), (1, 1)],
 )
-def test_half_of_a_sale_rounded_half_up_to_the_cent(
+def test_publisher_share_of_sale_rounded_half_up_to_the_cent(
     amount_cents: int, share_cents: int
 ) -> None:
-    assert PUBLISHER_REVENUE_SHARE_PERCENT == 50  # the CGV split these pin
+    assert PUBLISHER_REVENUE_SHARE_PERCENT == 70  # the CGV split these pin
 
     assert publisher_share_cents(amount_cents) == share_cents

@@ -20,4 +20,4 @@ MAX_FORM_MEMORY_SIZE = 12 * 1024 * 1024
 ARTICLE_CONSULTATION_DURATION = 365
 # Publisher's share of editorial sales revenue, per the platform CGV
 # (in percent of the sale amount excl. VAT)
-PUBLISHER_REVENUE_SHARE_PERCENT = 50
+PUBLISHER_REVENUE_SHARE_PERCENT = 70
