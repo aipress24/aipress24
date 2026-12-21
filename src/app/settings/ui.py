@@ -45,7 +45,7 @@ FOOTER_MENU = [
         "items": [
             {
                 "label": "Guide utilisateur",
-                "url": "https://doc.aipress24.com/user/fr/",
+                "url": "https://doc.aipress24.com/fr/guide/",
             },
             {
                 "label": "FAQ",
