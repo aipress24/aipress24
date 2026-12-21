@@ -409,7 +409,7 @@ requires-dist = [
     { name = "flask-login", specifier = ">=0.6.2,<1.0.0" },
     { name = "flask-mailman", specifier = ">=1.0.0,<2.0.0" },
     { name = "flask-migrate", specifier = ">=4.0.5,<5.0.0" },
-    { name = "flask-security-too", specifier = ">=5.3.3,<5.9" },
+    { name = "flask-security-too", specifier = ">=5.3.3,<6.0" },
     { name = "flask-smorest", specifier = ">=0.47.0,<1.0" },
     { name = "flask-sqlalchemy", specifier = ">=3.1.1,<4.0.0" },
     { name = "flask-super", specifier = ">=0.2.3,<1.0.0" },
@@ -1820,7 +1820,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/14/c7/2531aca6ab7baa377
 
 [[package]]
 name = "flask-security-too"
-version = "5.8.5"
+version = "5.9.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "email-validator" },
@@ -1832,9 +1832,9 @@ dependencies = [
     { name = "markupsafe" },
     { name = "wtforms" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fc/79/d72be2e765dca43a2b58387d1c6c55442678814e2ead56041908aea8b074/flask_security_too-5.8.5.tar.gz", hash = "sha256:63a5b8b21b4f2d963414e4b2dfb6e749a4c7ffab75750c203e24df898a899b11", size = 762776, upload-time = "2026-12-08T19:40:04.451Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8a/9f/4cbf16d6b84ab7b4b57bf6787ff45ee2bd1f4e1d55a234b74906d96cceb9/flask_security_too-5.9.4.tar.gz", hash = "sha256:8acd654a0faa1bcc067f13b170f09576034c71490168a875557c747cd0f84070", size = 803945, upload-time = "2026-12-04T20:10:29.028Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a5/32/848b1aec45c748281de4360dd3ad5e8c54ebf722ee51db70e88fc0226421/flask_security_too-5.8.5-py3-none-any.whl", hash = "sha256:032da39cea977b602d002ed2e4ddc9fc8c73c51ce2d5745e3a20dfd011972cb1", size = 493538, upload-time = "2026-12-08T19:40:02.805Z" },
+    { url = "https://files.pythonhosted.org/packages/92/17/f04f6658923220e5b81750238fd2235ceba53e7ed6ed32c26d8fccd6057b/flask_security_too-5.9.4-py3-none-any.whl", hash = "sha256:4a1f9c439211691e362bd167ee8578f8c7cd0e456c11ac941fd0915c8b2bcdf2", size = 516409, upload-time = "2026-12-04T20:10:26.978Z" },
 ]
 
 [[package]]

@@ -33,7 +33,7 @@ dependencies = [
     # 5.9 makes `config_value` / `add_cache_control` private and moves the
     # cache-control hook onto the security blueprint; the patch in
     # app/flask/extensions.py uses the public names.
-    "flask-security-too<5.9,>=5.3.3",
+    "flask-security-too<6.0,>=5.3.3",
     "flask-sqlalchemy<4.0.0,>=3.1.1",
     "flask-super<1.0.0,>=0.2.3",
     "flask-talisman<2.0.0,>=1.1.0",

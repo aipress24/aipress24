@@ -10,12 +10,14 @@ depend on the API.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
 from flask import (
     Flask,
     Response,
+    current_app,
     flash,
     g,
     has_request_context,
@@ -26,7 +28,6 @@ from flask import (
 )
 from flask.views import MethodView
 from flask_security.decorators import auth_required
-from flask_security.utils import config_value
 from loguru import logger
 from werkzeug import Response as WerkzeugResponse
 from werkzeug.exceptions import NotFound
@@ -60,7 +61,10 @@ class ApiKeysView(MethodView):
     # A key outlives the session that creates it: ask for the password again
     # when the login is not recent.
     decorators: ClassVar[list] = [
-        auth_required("session", within=lambda: config_value("FRESHNESS"))
+        auth_required(
+            "session",
+            within=lambda: current_app.config.get("SECURITY_FRESHNESS", timedelta(0)),
+        )
     ]
 
     def get(self) -> Response:

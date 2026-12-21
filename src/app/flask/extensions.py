@@ -317,10 +317,8 @@ def _patch_flask_security_cache_control(app: Flask) -> None:
     app-level one: Flask-Security registers the hook on its own
     blueprint, so it sits under `"security"`.
     """
-    from flask_security.utils import config_value
-
     def clean_add_cache_control(resp):
-        cc = config_value("CACHE_CONTROL", app=app) or {}
+        cc = app.config.get("SECURITY_CACHE_CONTROL") or {}
         for attr, value in cc.items():
             setattr(resp.cache_control, attr.replace("-", "_"), value)
         return resp
@@ -329,8 +327,9 @@ def _patch_flask_security_cache_control(app: Flask) -> None:
         for i, hook in enumerate(hooks):
             hook_name = getattr(hook, "__name__", "")
             hook_module = getattr(hook, "__module__", "")
-            if hook_name == "add_cache_control" and hook_module.startswith(
-                "flask_security"
-            ):
+            if hook_name in (
+                "add_cache_control",
+                "_add_cache_control",
+            ) and hook_module.startswith("flask_security"):
                 hooks[i] = clean_add_cache_control
                 return
