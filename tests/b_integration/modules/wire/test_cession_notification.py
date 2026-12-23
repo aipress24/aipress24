@@ -125,7 +125,7 @@ class TestNotifyCessionPurchase:
 
         notifs = container.get(NotificationService).get_notifications(buyer)
         assert any(
-            article.title in n.message and "droits de reproduction" in n.message.lower()
+            article.title in n.message and "cessions de droits" in n.message.lower()
             for n in notifs
         ), "buyer must receive an in-app notification naming the article (#0196)"
 

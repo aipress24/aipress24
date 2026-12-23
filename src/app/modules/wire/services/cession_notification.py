@@ -143,7 +143,7 @@ def _format_cession_message(
 ) -> str:
     """Pure : the in-app cloche message text."""
     return (
-        f"Vous venez d'acquérir les droits de reproduction de "
+        f"Vous venez d'acquérir les cessions de droits de "
         f"« {article_title} » de {author_full_name} ({media_name})."
     )
 

@@ -6,7 +6,7 @@
 
 Wires the three buy buttons on the article page
 (`pages/article/aside.j2`) — Droit de consultation, Justificatif de
-publication, Droits de reproduction — to real Stripe Checkout sessions.
+publication, Cessions de droits — to real Stripe Checkout sessions.
 
 This MVP only persists the transaction. The "effect" of each purchase
 (access unlock, PDF generation, licence creation) is left to downstream
@@ -187,7 +187,7 @@ def buy_modal(post_id: str, product: str):
 
         if not is_eligible_for_cession(user, post):
             flash(
-                "Les droits de reproduction ne sont accessibles "
+                "Les cessions de droits ne sont accessibles "
                 "qu'aux abonnés Business Wall.",
                 "error",
             )

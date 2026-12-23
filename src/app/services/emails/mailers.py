@@ -780,7 +780,7 @@ class CessionPurchaseAcknowledgmentMail(EmailTemplate):
         - amount_ht_eur: amount in € HT (formatted string for display).
     """
 
-    subject: str = "[Aipress24] Confirmation d'acquisition de droits de reproduction"
+    subject: str = "[Aipress24] Confirmation d'acquisition de cessions de droits"
     template_html: str = "cession_purchase_acknowledgment.j2"
     article_title: str
     author_full_name: str

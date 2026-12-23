@@ -215,7 +215,7 @@ class TestFormatCessionMessage:
             media_name="Le Monde",
         )
         assert msg == (
-            "Vous venez d'acquérir les droits de reproduction de "
+            "Vous venez d'acquérir les cessions de droits de "
             "« Le Scoop » de Jane Doe (Le Monde)."
         )
 
