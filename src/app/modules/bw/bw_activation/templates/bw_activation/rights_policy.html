@@ -1,85 +1,85 @@
 {% extends "layout.html" %}
 {% block title %}Modalités de cession de droits{% endblock %}
 {% block content %}
-<div class="py-10">
-  <div class="mx-auto max-w-3xl px-6">
-    <h1 class="text-2xl font-semibold text-gray-900 mb-4">
-      Modalités de cession de droits
-    </h1>
-    <p class="text-gray-700 mb-6">
-      Je désire augmenter les revenus de mon organe de presse avec la
-      cession de droits sur mes contenus journalistiques pour une
-      publication. Définissez ici les règles par défaut qui
-      s'appliqueront à vos prochaines publications.
-    </p>
+    <div class="py-10">
+        <div class="mx-auto max-w-3xl px-6">
+            <h1 class="text-2xl font-semibold text-gray-900 mb-4">
+                Modalités de cession de droits
+            </h1>
+            <p class="text-gray-700 mb-6">
+                Je désire augmenter les revenus de mon organe de presse avec la
+                cession de droits sur mes contenus journalistiques pour une
+                publication. Définissez ici les règles par défaut qui
+                s'appliqueront à vos prochaines publications.
+            </p>
 
-    <div class="mb-6 p-4 bg-blue-50 border border-blue-200 rounded text-sm text-blue-900">
-      Les modifications apportées ici ne s'appliqueront qu'aux
-      <strong>futures publications</strong> et ne sont pas
-      rétroactives.
-    </div>
+            <div class="mb-6 p-4 bg-blue-50 border border-blue-200 rounded text-sm text-blue-900">
+                Les modifications apportées ici ne s'appliqueront qu'aux
+                <strong>futures publications</strong> et ne sont pas
+                rétroactives.
+            </div>
 
-    <form method="POST"
-          class="bg-white p-6 rounded-lg shadow space-y-6"
-          x-data="{ option: '{{ option }}' }">
-      <fieldset class="space-y-3">
-        <legend class="text-base font-medium text-gray-900 mb-2">
-          Je veux vendre la licence d'exploitation d'un contenu
-          éditorial pour une publication :
-        </legend>
-        {% set radios = [
-          ("all_subscribed", "À tous les éditeurs de presse ou médias reconnus et abonnés à BW4Media (par défaut)"),
-          ("whitelist", "Seulement aux éditeurs et médias que je choisis dans la liste ci-dessous"),
-          ("blacklist", "À tous les éditeurs, sauf ceux qui figurent dans la liste ci-dessous"),
-          ("none", "À personne (les contenus n'apparaîtront pas sur MARKET/©)"),
-        ] %}
-        {% for value, label in radios %}
-          <label class="flex items-start gap-2 text-sm text-gray-800">
-            <input type="radio"
-                   name="option"
-                   value="{{ value }}"
-                   {% if option == value %}checked{% endif %}
-                   x-model="option"
-                   class="mt-1 h-4 w-4 text-blue-600 border-gray-300">
-            <span>{{ label }}</span>
-          </label>
-        {% endfor %}
-      </fieldset>
+            <form method="POST"
+                  class="bg-white p-6 rounded-lg shadow space-y-6"
+                  x-data="{ option: '{{ option }}' }">
+                <fieldset class="space-y-3">
+                    <legend class="text-base font-medium text-gray-900 mb-2">
+                        Je veux vendre la licence d'exploitation d'un contenu
+                        éditorial pour une publication :
+                    </legend>
+                    {% set radios = [
+                    ("all_subscribed", "À tous les éditeurs de presse ou médias reconnus et abonnés à BW4Media (par défaut)"),
+                    ("whitelist", "Seulement aux éditeurs et médias que je choisis dans la liste ci-dessous"),
+                    ("blacklist", "À tous les éditeurs, sauf ceux qui figurent dans la liste ci-dessous"),
+                    ("none", "À personne"),
+                    ] %}
+                    {% for value, label in radios %}
+                        <label class="flex items-start gap-2 text-sm text-gray-800">
+                            <input type="radio"
+                                   name="option"
+                                   value="{{ value }}"
+                                   {% if option == value %}checked{% endif %}
+                                   x-model="option"
+                                   class="mt-1 h-4 w-4 text-blue-600 border-gray-300">
+                            <span>{{ label }}</span>
+                        </label>
+                    {% endfor %}
+                </fieldset>
 
-      <div x-show="option === 'whitelist' || option === 'blacklist'" x-cloak>
-        <label class="block text-sm font-medium text-gray-700 mb-1">
-          Sélectionnez les Business Walls for Media.
-        </label>
-        <p class="text-xs text-gray-500 mb-2">
-          Cochez les médias auxquels vous souhaitez céder vos droits.
-        </p>
-        <div class="max-h-64 overflow-y-auto border border-gray-300 rounded-md p-2 space-y-1">
-          {% for media_bw in media_bws %}
-            <label class="flex items-center gap-2 text-sm text-gray-800 hover:bg-gray-50 p-1 rounded cursor-pointer">
-              <input type="checkbox"
-                     name="media_ids"
-                     value="{{ media_bw.id }}"
-                     {% if media_bw.id|string in selected_ids %}checked{% endif %}
-                     class="h-4 w-4 text-blue-600 border-gray-300 rounded">
-              <span>{{ media_bw.name or media_bw.name_safe }}</span>
-            </label>
-          {% else %}
-            <p class="text-sm text-gray-500 italic p-2">Aucun Business Wall for Media trouvé.</p>
-          {% endfor %}
+                <div x-show="option === 'whitelist' || option === 'blacklist'" x-cloak>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">
+                        Sélectionnez les Business Walls for Media.
+                    </label>
+                    <p class="text-xs text-gray-500 mb-2">
+                        Cochez les médias auxquels vous souhaitez céder vos droits.
+                    </p>
+                    <div class="max-h-64 overflow-y-auto border border-gray-300 rounded-md p-2 space-y-1">
+                        {% for media_bw in media_bws %}
+                            <label class="flex items-center gap-2 text-sm text-gray-800 hover:bg-gray-50 p-1 rounded cursor-pointer">
+                                <input type="checkbox"
+                                       name="media_ids"
+                                       value="{{ media_bw.id }}"
+                                       {% if media_bw.id|string in selected_ids %}checked{% endif %}
+                                       class="h-4 w-4 text-blue-600 border-gray-300 rounded">
+                                <span>{{ media_bw.name or media_bw.name_safe }}</span>
+                            </label>
+                        {% else %}
+                            <p class="text-sm text-gray-500 italic p-2">Aucun Business Wall for Media trouvé.</p>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="flex gap-3">
+                    <button type="submit"
+                            class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md">
+                        Enregistrer les préférences
+                    </button>
+                    <a href="{{ url_for('.dashboard') }}"
+                       class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-4 rounded-md">
+                        Retour au dashboard
+                    </a>
+                </div>
+            </form>
         </div>
-      </div>
-
-      <div class="flex gap-3">
-        <button type="submit"
-                class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md">
-          Enregistrer les préférences
-        </button>
-        <a href="{{ url_for('.dashboard') }}"
-           class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-4 rounded-md">
-          Retour au dashboard
-        </a>
-      </div>
-    </form>
-  </div>
-</div>
+    </div>
 {% endblock %}
